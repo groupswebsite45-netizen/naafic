@@ -1,0 +1,1563 @@
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ADMIN
+  DOCTOR
+  NURSE
+  PHARMACIST
+  LAB_TECHNICIAN
+  RADIOLOGIST
+  ACCOUNTANT
+  RECEPTIONIST
+  PATIENT
+}
+
+model User {
+  id                            Int       @id @default(autoincrement())
+  email                         String    @unique @db.VarChar(255)
+  hashed_password               String    @map("hashed_password") @db.VarChar(255)
+  full_name                     String    @map("full_name") @db.VarChar(255)
+  role                          UserRole  @default(ADMIN)
+  department                    String?   @default("Administration") @db.VarChar(100)
+  phone                         String?   @db.VarChar(50)
+  avatar_url                    String?   @map("avatar_url") @db.LongText
+  status                        String    @default("Active") @db.VarChar(20)
+  is_active                     Boolean   @default(true) @map("is_active")
+  is_superuser                  Boolean   @default(false) @map("is_superuser")
+  email_verified_at             DateTime? @map("email_verified_at")
+  email_verification_code_hash  String?   @map("email_verification_code_hash") @db.VarChar(255)
+  email_verification_expires_at DateTime? @map("email_verification_expires_at")
+  email_verification_attempts   Int       @default(0) @map("email_verification_attempts")
+  pwd_setup_token_hash          String?   @map("pwd_setup_token_hash") @db.VarChar(255)
+  pwd_setup_expires_at          DateTime? @map("pwd_setup_expires_at")
+  created_at                    DateTime  @default(now()) @map("created_at")
+  updated_at                    DateTime  @updatedAt @map("updated_at")
+  base_salary                   Float?    @default(0.0) @map("base_salary")
+
+  expenses                      Expense[] @relation("EmployeeExpenses")
+
+  @@index([phone])
+  @@map("users")
+}
+
+model EmailVerification {
+  id          Int      @id @default(autoincrement())
+  email       String   @db.VarChar(255)
+  token_hash  String   @map("token_hash") @db.VarChar(255)
+  expires_at  DateTime @map("expires_at")
+  is_verified Boolean  @default(false) @map("is_verified")
+  is_used     Boolean  @default(false) @map("is_used")
+  attempts    Int      @default(0)
+  created_at  DateTime @default(now()) @map("created_at")
+  updated_at  DateTime @updatedAt @map("updated_at")
+
+  @@index([email])
+  @@index([token_hash])
+  @@map("email_verifications")
+}
+
+model Patient {
+  id              Int       @id @default(autoincrement())
+  patient_id      String    @unique @map("patient_id") @db.VarChar(50)
+  full_name       String    @map("full_name") @db.VarChar(255)
+  phone           String?   @db.VarChar(50)
+  blood_group     String?   @default("Unknown") @map("blood_group") @db.VarChar(20)
+  age             Int?
+  age_unit        String?   @default("Years") @map("age_unit") @db.VarChar(20)
+  age_months      Int?      @map("age_months")
+  age_display     String?   @map("age_display") @db.VarChar(50)
+  gender          String?   @default("Male") @db.VarChar(20)
+  address         String?   @db.VarChar(255)
+  assigned_doctor String?   @map("assigned_doctor") @db.VarChar(255)
+  patient_type    String?   @default("OUTPATIENT") @map("patient_type") @db.VarChar(50)
+  allergies       String?   @db.Text
+  medical_history String?   @map("medical_history") @db.Text
+  created_by_id   Int?      @map("created_by_id")
+  created_by_name String?   @map("created_by_name") @db.VarChar(255)
+  created_at      DateTime  @default(now()) @map("created_at")
+  updated_at      DateTime  @updatedAt @map("updated_at")
+
+  @@index([patient_id])
+  @@index([full_name])
+  @@index([phone])
+  @@index([created_at])
+  @@map("patients")
+}
+
+model VitalSigns {
+  id            Int      @id @default(autoincrement())
+  patient_id    String   @map("patient_id") @db.VarChar(50)
+  visit_id      String?  @map("visit_id") @db.VarChar(50)
+  admission_id  String?  @map("admission_id") @db.VarChar(50)
+  recorded_by   String?  @map("recorded_by") @db.VarChar(255)
+  bp            String?  @db.VarChar(50)
+  temperature   String?  @db.VarChar(50)
+  pulse         String?  @db.VarChar(50)
+  spo2          String?  @db.VarChar(50)
+  resp_rate     String?  @map("resp_rate") @db.VarChar(50)
+  weight        String?  @db.VarChar(50)
+  height        String?  @db.VarChar(50)
+  blood_sugar   String?  @map("blood_sugar") @db.VarChar(50)
+  pain_score    Int?     @default(0) @map("pain_score")
+  consciousness String?  @default("Alert") @db.VarChar(50)
+  status        String?  @default("NORMAL") @db.VarChar(50)
+  notes         String?  @db.Text
+  created_at    DateTime @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([admission_id])
+  @@index([status])
+  @@map("vital_signs")
+}
+
+model Appointment {
+  id               Int       @id @default(autoincrement())
+  patient_name     String    @map("patient_name") @db.VarChar(255)
+  patient_id       String?   @map("patient_id") @db.VarChar(50)
+  doctor_name      String    @map("doctor_name") @db.VarChar(255)
+  appointment_time String    @map("appointment_time") @db.VarChar(100)
+  appointment_type String?   @default("General Consultation") @map("appointment_type") @db.VarChar(100)
+  department       String?   @default("General Medicine") @db.VarChar(100)
+  status           String    @default("Scheduled") @db.VarChar(50)
+  notes            String?   @db.Text
+  fee              Float?    @default(0.0)
+  payment_status   String?   @default("Unpaid") @db.VarChar(50)
+  payment_method   String?   @db.VarChar(100)
+  invoice_no       String?   @db.VarChar(100)
+  transaction_id   String?   @db.VarChar(100)
+  paid_amount      Float?    @default(0.0)
+  created_by_id    Int?      @map("created_by_id")
+  created_by_name  String?   @map("created_by_name") @db.VarChar(255)
+  created_at       DateTime  @default(now()) @map("created_at")
+
+  @@map("appointments")
+}
+
+model QueueVisit {
+  id              Int       @id @default(autoincrement())
+  token_no        String    @map("token_no") @db.VarChar(50)
+  visit_id        String?   @map("visit_id") @db.VarChar(50)
+  patient_name    String    @map("patient_name") @db.VarChar(255)
+  patient_id      String?   @map("patient_id") @db.VarChar(50)
+  patient_type    String?   @default("OUTPATIENT") @map("patient_type") @db.VarChar(50)
+  doctor_name     String    @map("doctor_name") @db.VarChar(255)
+  department      String?   @default("General") @db.VarChar(100)
+  visit_time      String    @map("visit_time") @db.VarChar(100)
+  status          String    @default("Waiting") @db.VarChar(50)
+  bp              String?   @db.VarChar(50)
+  temperature     String?   @db.VarChar(50)
+  pulse           String?   @db.VarChar(50)
+  spo2            String?   @db.VarChar(50)
+  resp_rate       String?   @db.VarChar(50)
+  weight          String?   @db.VarChar(50)
+  height          String?   @db.VarChar(50)
+  chief_complaint String?   @map("chief_complaint") @db.Text
+  created_by_id   Int?      @map("created_by_id")
+  created_by_name String?   @map("created_by_name") @db.VarChar(255)
+  created_at      DateTime  @default(now()) @map("created_at")
+
+  @@index([token_no])
+  @@index([patient_id])
+  @@map("queue_visits")
+}
+
+model Payment {
+  id               Int       @id @default(autoincrement())
+  patient_name     String    @map("patient_name") @db.VarChar(255)
+  patient_id       String?   @map("patient_id") @db.VarChar(100)
+  visit_id         String?   @map("visit_id") @db.VarChar(50)
+  doctor_name      String?   @map("doctor_name") @db.VarChar(255)
+  department       String?   @db.VarChar(255)
+  invoice_no       String?   @map("invoice_no") @db.VarChar(100)
+  service_type     String?   @map("service_type") @db.VarChar(50)
+  related_id       String?   @map("related_id") @db.VarChar(100)
+  services_summary String?   @map("services_summary") @db.VarChar(500)
+  items_json       String?   @map("items_json") @db.Text
+  subtotal         Float?    @default(0.0)
+  discount         Float?    @default(0.0)
+  tax              Float?    @default(0.0)
+  amount           Float
+  payment_method   String    @default("Cash") @map("payment_method") @db.VarChar(50)
+  status           String    @default("Paid") @db.VarChar(50)
+  receipt_no       String?   @map("receipt_no") @db.VarChar(100)
+  reference_no     String?   @map("reference_no") @db.VarChar(100)
+  notes            String?   @db.Text
+  created_by_id    Int?      @map("created_by_id")
+  received_by_id   Int?      @map("received_by_id")
+  received_by_name String?   @map("received_by_name") @db.VarChar(255)
+  received_by_role String?   @map("received_by_role") @db.VarChar(50)
+  is_void          Boolean   @default(false) @map("is_void")
+  void_reason      String?   @map("void_reason") @db.Text
+  voided_at        DateTime? @map("voided_at")
+  voided_by        String?   @map("voided_by") @db.VarChar(255)
+  created_at       DateTime  @default(now()) @map("created_at")
+
+  @@map("payments")
+}
+
+model PaymentAllocation {
+  id               Int       @id @default(autoincrement())
+  payment_id       Int       @map("payment_id")
+  invoice_id       Int       @map("invoice_id")
+  amount_allocated Float     @default(0.0) @map("amount_allocated")
+  created_at       DateTime  @default(now()) @map("created_at")
+
+  @@map("payment_allocations")
+}
+
+model Notice {
+  id          Int       @id @default(autoincrement())
+  title       String    @db.VarChar(255)
+  notice_type String    @default("Event") @map("notice_type") @db.VarChar(50)
+  content     String    @db.Text
+  date_stamp  String    @map("date_stamp") @db.VarChar(100)
+  created_at  DateTime  @default(now()) @map("created_at")
+
+  @@map("notices")
+}
+
+model Prescription {
+  id                    Int       @id @default(autoincrement())
+  prescription_id       String?   @unique @map("prescription_id") @db.VarChar(50)
+  patient_name          String    @map("patient_name") @db.VarChar(255)
+  patient_id            String    @map("patient_id") @db.VarChar(50)
+  visit_id              String?   @map("visit_id") @db.VarChar(50)
+  doctor_name           String    @default("Dr. Ahmed Ali") @map("doctor_name") @db.VarChar(255)
+  medication            String?   @db.VarChar(255)
+  strength              String?   @db.VarChar(100)
+  dosage                String?   @db.VarChar(100)
+  frequency             String?   @db.VarChar(100)
+  duration              String?   @default("7 Days") @db.VarChar(100)
+  quantity              Int?      @default(1)
+  route                 String?   @default("Oral") @db.VarChar(50)
+  instructions          String?   @db.Text
+  notes                 String?   @db.Text
+  total_amount          Float     @default(0.0) @map("total_amount")
+  paid_amount           Float     @default(0.0) @map("paid_amount")
+  dispensed_quantity    Int       @default(0) @map("dispensed_quantity")
+  payment_status        String    @default("Pending Payment") @map("payment_status") @db.VarChar(50)
+  dispense_status       String    @default("PENDING") @map("dispense_status") @db.VarChar(50)
+  status                String    @default("Pending Payment") @db.VarChar(50)
+  reception_verified    Boolean   @default(false) @map("reception_verified")
+  reception_stamped     Boolean   @default(false) @map("reception_stamped")
+  reception_staff       String?   @map("reception_staff") @db.VarChar(255)
+  reception_verified_at DateTime? @map("reception_verified_at")
+  dispensed_by          String?   @map("dispensed_by") @db.VarChar(255)
+  dispensed_at          DateTime? @map("dispensed_at")
+  batch_number          String?   @map("batch_number") @db.VarChar(100)
+  created_by_id         Int?      @map("created_by_id")
+  created_at            DateTime  @default(now()) @map("created_at")
+
+  items                 PrescriptionItem[]
+
+  @@index([patient_id])
+  @@index([prescription_id])
+  @@index([status])
+  @@index([payment_status])
+  @@index([dispense_status])
+  @@index([created_at])
+  @@map("prescriptions")
+}
+
+model PrescriptionItem {
+  id                 Int          @id @default(autoincrement())
+  prescription_id    Int          @map("prescription_id")
+  prescription       Prescription @relation(fields: [prescription_id], references: [id], onDelete: Cascade)
+  medicine_name      String       @map("medicine_name") @db.VarChar(255)
+  strength           String?      @db.VarChar(100)
+  dosage_form        String?      @default("Tablet") @map("dosage_form") @db.VarChar(100)
+  quantity           Int          @default(1)
+  dispensed_quantity Int          @default(0) @map("dispensed_quantity")
+  dose               String?      @db.VarChar(100)
+  frequency          String?      @db.VarChar(100)
+  duration           String?      @default("7 Days") @db.VarChar(100)
+  route              String?      @default("Oral") @db.VarChar(50)
+  instructions       String?      @db.Text
+  unit_price         Float        @default(5.0) @map("unit_price")
+  total_price        Float        @default(5.0) @map("total_price")
+  dispense_status String       @default("PENDING") @map("dispense_status") @db.VarChar(50)
+  dispensed_at    DateTime?    @map("dispensed_at")
+  dispensed_by    String?      @map("dispensed_by") @db.VarChar(255)
+  batch_number    String?      @map("batch_number") @db.VarChar(100)
+  created_at      DateTime     @default(now()) @map("created_at")
+
+  @@index([prescription_id])
+  @@map("prescription_items")
+}
+
+
+model Medicine {
+  id             Int       @id @default(autoincrement())
+  medicine_id    String?   @unique @map("medicine_id") @db.VarChar(50)
+  normalized_key String?   @unique @map("normalized_key") @db.VarChar(255)
+  barcode        String?   @db.VarChar(100)
+  image_url      String?   @db.Text
+  name           String    @db.VarChar(255)
+  generic_name   String?   @map("generic_name") @db.VarChar(255)
+  brand          String?   @db.VarChar(255)
+  strength       String?   @db.VarChar(100)
+  dosage_form    String?   @default("Tablet") @map("dosage_form") @db.VarChar(100)
+  category       String    @default("General") @db.VarChar(100)
+  batch_no       String?   @map("batch_no") @db.VarChar(100)
+  quantity       Int       @default(0)
+  min_threshold  Int       @default(20) @map("min_threshold")
+  expiry_date    String?   @map("expiry_date") @db.VarChar(100)
+  supplier       String?   @db.VarChar(255)
+  purchase_price Float     @default(0.0) @map("purchase_price")
+  selling_price  Float     @default(0.0) @map("selling_price")
+  status         String    @default("In Stock") @db.VarChar(50)
+  created_at     DateTime  @default(now()) @map("created_at")
+  updated_at     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([name])
+  @@index([category])
+  @@index([status])
+  @@map("medicines")
+}
+
+model MedicineBatch {
+  id               Int       @id @default(autoincrement())
+  batch_id         String    @unique @map("batch_id") @db.VarChar(50)
+  medicine_id      Int?      @map("medicine_id")
+  medicine_name    String    @map("medicine_name") @db.VarChar(255)
+  batch_number     String    @map("batch_number") @db.VarChar(100)
+  quantity         Int       @default(0)
+  initial_quantity Int       @default(0) @map("initial_quantity")
+  expiry_date      String    @map("expiry_date") @db.VarChar(100)
+  supplier         String?   @db.VarChar(255)
+  purchase_price   Float     @default(0.0) @map("purchase_price")
+  selling_price    Float     @default(0.0) @map("selling_price")
+  purchase_date    String?   @map("purchase_date") @db.VarChar(100)
+  received_date    String    @map("received_date") @db.VarChar(100)
+  notes            String?   @db.Text
+  status           String    @default("Active") @db.VarChar(50)
+  created_at       DateTime  @default(now()) @map("created_at")
+
+  @@index([medicine_name])
+  @@index([batch_number])
+  @@index([expiry_date])
+  @@map("medicine_batches")
+}
+
+model Supplier {
+  id             Int       @id @default(autoincrement())
+  supplier_id    String    @unique @map("supplier_id") @db.VarChar(50)
+  name           String    @db.VarChar(255)
+  contact_person String?   @map("contact_person") @db.VarChar(255)
+  phone          String?   @db.VarChar(50)
+  email          String?   @db.VarChar(255)
+  address        String?   @db.VarChar(255)
+  status         String    @default("Active") @db.VarChar(50)
+  created_at     DateTime  @default(now()) @map("created_at")
+
+  @@map("suppliers")
+}
+
+model DispensingRecord {
+  id               Int       @id @default(autoincrement())
+  dispense_id      String    @unique @map("dispense_id") @db.VarChar(50)
+  prescription_id  String?   @map("prescription_id") @db.VarChar(50)
+  patient_id       String    @map("patient_id") @db.VarChar(50)
+  patient_name     String    @map("patient_name") @db.VarChar(255)
+  doctor_name      String    @map("doctor_name") @db.VarChar(255)
+  medicine_name    String    @map("medicine_name") @db.VarChar(255)
+  dosage           String?   @db.VarChar(100)
+  batch_number     String    @map("batch_number") @db.VarChar(100)
+  quantity         Int
+  pharmacist_name  String    @map("pharmacist_name") @db.VarChar(255)
+  reception_staff  String?   @map("reception_staff") @db.VarChar(255)
+  dispensed_at     DateTime  @default(now()) @map("dispensed_at")
+  status           String    @default("Completed") @db.VarChar(50)
+
+  @@index([patient_id])
+  @@index([prescription_id])
+  @@map("dispensing_records")
+}
+
+model InventoryTransaction {
+  id               Int       @id @default(autoincrement())
+  transaction_id   String    @unique @map("transaction_id") @db.VarChar(50)
+  medicine_id      Int?      @map("medicine_id")
+  medicine_name    String    @map("medicine_name") @db.VarChar(255)
+  batch_id         String?   @map("batch_id") @db.VarChar(50)
+  batch_number     String?   @map("batch_number") @db.VarChar(100)
+  transaction_type String    @map("transaction_type") @db.VarChar(50)
+  quantity         Int
+  previous_stock   Int       @map("previous_stock")
+  remaining_stock  Int       @map("remaining_stock")
+  reference_id     String?   @map("reference_id") @db.VarChar(100)
+  user_name        String    @map("user_name") @db.VarChar(255)
+  notes            String?   @db.Text
+  created_at       DateTime  @default(now()) @map("created_at")
+
+  @@index([medicine_name])
+  @@index([transaction_type])
+  @@map("inventory_transactions")
+}
+
+model PharmacyAlert {
+  id            Int       @id @default(autoincrement())
+  alert_id      String    @unique @map("alert_id") @db.VarChar(50)
+  alert_type    String    @map("alert_type") @db.VarChar(50)
+  medicine_name String    @map("medicine_name") @db.VarChar(255)
+  batch_number  String?   @map("batch_number") @db.VarChar(100)
+  message       String    @db.Text
+  severity      String    @default("WARNING") @db.VarChar(50)
+  is_read       Boolean   @default(false) @map("is_read")
+  created_at    DateTime  @default(now()) @map("created_at")
+
+  @@map("pharmacy_alerts")
+}
+
+model LabRequest {
+  id              Int       @id @default(autoincrement())
+  request_id      String?   @unique @map("request_id") @db.VarChar(50)
+  patient_name    String    @map("patient_name") @db.VarChar(255)
+  patient_id      String    @map("patient_id") @db.VarChar(50)
+  visit_id        String?   @map("visit_id") @db.VarChar(50)
+  doctor_name     String    @default("Dr. Ahmed Ali") @map("doctor_name") @db.VarChar(255)
+  test_names      String    @map("test_names") @db.VarChar(500)
+  requested_date  String    @map("requested_date") @db.VarChar(100)
+  status          String    @default("Pending") @db.VarChar(50)
+  urgency         String?   @default("Normal") @db.VarChar(50)
+  payment_status  String    @default("PENDING") @map("payment_status") @db.VarChar(50)
+  sample_id       String?   @map("sample_id") @db.VarChar(100)
+  sample_type     String?   @map("sample_type") @db.VarChar(100)
+  results_summary String?   @map("results_summary") @db.VarChar(1000)
+  reference_range String?   @map("reference_range") @db.VarChar(255)
+  is_abnormal     Boolean   @default(false) @map("is_abnormal")
+  is_critical     Boolean   @default(false) @map("is_critical")
+  notes           String?   @db.VarChar(500)
+  performed_by    String?   @map("performed_by") @db.VarChar(255)
+  created_by_id   Int?      @map("created_by_id")
+  attachment_url  String?   @map("attachment_url") @db.LongText
+  total_fee       Float?    @default(0.0) @map("total_fee")
+  test_prices_json String?  @map("test_prices_json") @db.Text
+  calculated_at   DateTime? @map("calculated_at")
+  paid_at         DateTime? @map("paid_at")
+  created_at      DateTime  @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@map("lab_requests")
+}
+
+model LabTestMaster {
+  id              Int       @id @default(autoincrement())
+  test_code       String?   @unique @map("test_code") @db.VarChar(50)
+  test_name       String    @unique @map("test_name") @db.VarChar(255)
+  category        String?   @default("Hematology") @db.VarChar(100)
+  price           Float     @default(10.0)
+  sample_type     String?   @default("Blood") @map("sample_type") @db.VarChar(100)
+  turnaround_time String?   @default("2 Hours") @map("turnaround_time") @db.VarChar(100)
+  reference_range String?   @map("reference_range") @db.VarChar(255)
+  status          String    @default("Active") @db.VarChar(50)
+  created_at      DateTime  @default(now()) @map("created_at")
+  updated_at      DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  @@index([test_name])
+  @@index([category])
+  @@map("lab_test_master")
+}
+
+model RadiologyRequest {
+  id              Int       @id @default(autoincrement())
+  request_id      String?   @unique @map("request_id") @db.VarChar(50)
+  patient_name    String    @map("patient_name") @db.VarChar(255)
+  patient_id      String    @map("patient_id") @db.VarChar(50)
+  visit_id        String?   @map("visit_id") @db.VarChar(50)
+  doctor_name     String    @default("Dr. Ahmed Ali") @map("doctor_name") @db.VarChar(255)
+  scan_type       String    @map("scan_type") @db.VarChar(255)
+  body_part       String?   @map("body_part") @db.VarChar(255)
+  clinical_reason String?   @map("clinical_reason") @db.Text
+  requested_date  String    @map("requested_date") @db.VarChar(100)
+  status          String    @default("Pending") @db.VarChar(50)
+  urgency         String?   @default("Normal") @db.VarChar(50)
+  payment_status  String    @default("PENDING") @map("payment_status") @db.VarChar(50)
+  findings        String?   @db.Text
+  impression      String?   @db.Text
+  recommendations String?   @db.Text
+  performed_by    String?   @map("performed_by") @db.VarChar(255)
+  created_by_id   Int?      @map("created_by_id")
+  attachment_url  String?   @map("attachment_url") @db.LongText
+  total_fee       Float?    @default(0.0) @map("total_fee")
+  test_prices_json String?  @map("test_prices_json") @db.Text
+  calculated_at   DateTime? @map("calculated_at")
+  paid_at         DateTime? @map("paid_at")
+  created_at      DateTime  @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@map("radiology_requests")
+}
+
+model MedicalNote {
+  id              Int       @id @default(autoincrement())
+  patient_name    String    @map("patient_name") @db.VarChar(255)
+  patient_id      String    @map("patient_id") @db.VarChar(50)
+  visit_id        String?   @map("visit_id") @db.VarChar(50)
+  doctor_name     String    @default("Dr. Ahmed Ali") @map("doctor_name") @db.VarChar(255)
+  author_role     String?   @default("DOCTOR") @map("author_role") @db.VarChar(50)
+  chief_complaint String?   @map("chief_complaint") @db.Text
+  symptoms        String?   @db.Text
+  examination     String?   @db.Text
+  assessment      String?   @db.Text
+  diagnosis       String    @db.VarChar(255)
+  treatment_plan  String?   @map("treatment_plan") @db.Text
+  follow_up       String?   @map("follow_up") @db.Text
+  clinical_notes  String    @map("clinical_notes") @db.Text
+  referral_dept   String?   @map("referral_dept") @db.VarChar(100)
+  priority        String?   @default("Normal") @db.VarChar(50)
+  created_by_id   Int?      @map("created_by_id")
+  created_at      DateTime  @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@map("medical_notes")
+}
+
+model Ward {
+  id          Int       @id @default(autoincrement())
+  ward_code   String    @unique @map("ward_code") @db.VarChar(50)
+  ward_name   String    @unique @map("ward_name") @db.VarChar(100)
+  description String?   @db.Text
+  department  String?   @default("Inpatient") @db.VarChar(100)
+  status      String    @default("ACTIVE") @db.VarChar(50) // ACTIVE, FULL, MAINTENANCE, INACTIVE
+  created_at  DateTime  @default(now()) @map("created_at")
+  updated_at  DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  rooms       Room[]
+
+  @@map("wards")
+}
+
+model Room {
+  id          Int       @id @default(autoincrement())
+  room_no     String    @map("room_no") @db.VarChar(50)
+  room_name   String?   @map("room_name") @db.VarChar(100)
+  room_type   String?   @default("Standard") @map("room_type") @db.VarChar(100) // General, Semi-Private, Private, ICU, Isolation
+  capacity    Int       @default(4)
+  daily_rate  Float?    @default(25.0) @map("daily_rate")
+  ward_id     Int?      @map("ward_id")
+  ward_name   String    @map("ward_name") @db.VarChar(100)
+  status      String    @default("AVAILABLE") @db.VarChar(50) // AVAILABLE, OCCUPIED, MAINTENANCE, RESERVED
+  notes       String?   @db.Text
+  created_at  DateTime  @default(now()) @map("created_at")
+  updated_at  DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  ward        Ward?     @relation(fields: [ward_id], references: [id], onDelete: Cascade)
+  beds        WardBed[]
+
+  @@unique([ward_name, room_no])
+  @@index([ward_id])
+  @@index([ward_name])
+  @@map("rooms")
+}
+
+model Admission {
+  id                Int       @id @default(autoincrement())
+  admission_id      String    @unique @map("admission_id") @db.VarChar(50)
+  patient_id        String    @map("patient_id") @db.VarChar(50)
+  patient_name      String    @map("patient_name") @db.VarChar(255)
+  visit_id          String?   @map("visit_id") @db.VarChar(50)
+  ward_name         String    @map("ward_name") @db.VarChar(100)
+  room_no           String?   @default("Room 1") @map("room_no") @db.VarChar(50)
+  bed_no            String    @map("bed_no") @db.VarChar(50)
+  attending_doctor  String    @map("attending_doctor") @db.VarChar(255)
+  admission_date    String    @map("admission_date") @db.VarChar(100)
+  admission_reason  String    @map("admission_reason") @db.Text
+  diagnosis         String?   @db.VarChar(255)
+  treatment_plan    String?   @map("treatment_plan") @db.Text
+  daily_notes       String?   @map("daily_notes") @db.Text
+  daily_rate        Float?    @default(25.0) @map("daily_rate")
+  last_billed_date  String?   @map("last_billed_date") @db.VarChar(100)
+  invoice_no        String?   @map("invoice_no") @db.VarChar(100)
+  status            String    @default("ADMITTED") @db.VarChar(50)
+  discharge_date    String?   @map("discharge_date") @db.VarChar(100)
+  discharge_summary String?   @map("discharge_summary") @db.Text
+  discharge_notes   String?   @map("discharge_notes") @db.Text
+  discharged_by     String?   @map("discharged_by") @db.VarChar(255)
+  final_diagnosis   String?   @map("final_diagnosis") @db.VarChar(255)
+  created_by_id     Int?      @map("created_by_id")
+  created_by_name   String?   @map("created_by_name") @db.VarChar(255)
+  created_at        DateTime  @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([status])
+  @@index([ward_name])
+  @@map("admissions")
+}
+
+model WardBed {
+  id             Int       @id @default(autoincrement())
+  bed_no         String    @map("bed_no") @db.VarChar(50)
+  ward_name      String    @map("ward_name") @db.VarChar(100)
+  room_id        Int?      @map("room_id")
+  room_no        String?   @default("Room 1") @map("room_no") @db.VarChar(50)
+  bed_type       String?   @default("Standard") @map("bed_type") @db.VarChar(100)
+  daily_rate     Float?    @default(25.0) @map("daily_rate")
+  status         String    @default("AVAILABLE") @db.VarChar(50)
+  patient_id     String?   @map("patient_id") @db.VarChar(50)
+  patient_name   String?   @map("patient_name") @db.VarChar(255)
+  admission_id   String?   @map("admission_id") @db.VarChar(50)
+  admission_date String?   @map("admission_date") @db.VarChar(100)
+  doctor_name    String?   @map("doctor_name") @db.VarChar(255)
+  notes          String?   @db.Text
+  updated_at     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  room           Room?     @relation(fields: [room_id], references: [id], onDelete: SetNull)
+
+  @@unique([ward_name, bed_no])
+  @@index([ward_name])
+  @@index([room_no])
+  @@index([room_id])
+  @@index([status])
+  @@map("ward_beds")
+}
+
+model BedTransfer {
+  id             Int       @id @default(autoincrement())
+  patient_id     String    @map("patient_id") @db.VarChar(50)
+  patient_name   String    @map("patient_name") @db.VarChar(255)
+  admission_id   String?   @map("admission_id") @db.VarChar(50)
+  from_ward      String    @map("from_ward") @db.VarChar(100)
+  from_room      String?   @map("from_room") @db.VarChar(50)
+  from_bed       String    @map("from_bed") @db.VarChar(50)
+  to_ward        String    @map("to_ward") @db.VarChar(100)
+  to_room        String?   @map("to_room") @db.VarChar(50)
+  to_bed         String    @map("to_bed") @db.VarChar(50)
+  reason         String?   @db.Text
+  transferred_by String?   @map("transferred_by") @db.VarChar(255)
+  transfer_date  DateTime  @default(now()) @map("transfer_date")
+
+  @@index([patient_id])
+  @@index([admission_id])
+  @@map("bed_transfers")
+}
+
+model Notification {
+  id                Int       @id @default(autoincrement())
+  title             String    @db.VarChar(255)
+  message           String    @db.Text
+  type              String    @default("NOTIFICATION") @db.VarChar(50)
+  priority          String    @default("NORMAL") @db.VarChar(50)
+  recipient_role    String?   @default("ALL") @map("recipient_role") @db.VarChar(50)
+  recipient_email   String?   @map("recipient_email") @db.VarChar(255)
+  related_entity    String?   @map("related_entity") @db.VarChar(100)
+  related_entity_id String?   @map("related_entity_id") @db.VarChar(100)
+  patient_id        String?   @map("patient_id") @db.VarChar(50)
+  is_read           Boolean   @default(false) @map("is_read")
+  created_at        DateTime  @default(now()) @map("created_at")
+
+  @@index([recipient_role])
+  @@map("notifications")
+}
+
+model AuditLog {
+  id         Int       @id @default(autoincrement())
+  user_name  String    @map("user_name") @db.VarChar(255)
+  user_role  String    @map("user_role") @db.VarChar(50)
+  action     String    @db.VarChar(100)
+  entity     String    @db.VarChar(100)
+  entity_id  String?   @map("entity_id") @db.VarChar(100)
+  details    String?   @db.Text
+  created_at DateTime  @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
+
+model PushSubscription {
+  id         Int       @id @default(autoincrement())
+  endpoint   String    @unique @db.VarChar(500)
+  p256dh     String    @db.Text
+  auth       String    @db.Text
+  created_at DateTime  @default(now()) @map("created_at")
+
+  @@map("push_subscriptions")
+}
+
+model ChatMessage {
+  id              Int       @id @default(autoincrement())
+  sender_id       Int?      @map("sender_id")
+  sender_name     String    @map("sender_name") @db.VarChar(255)
+  sender_role     String    @map("sender_role") @db.VarChar(50)
+  sender_dept     String?   @map("sender_dept") @db.VarChar(100)
+  target_dept     String    @map("target_dept") @db.VarChar(100)
+  recipient_id    Int?      @map("recipient_id")
+  recipient_name  String?   @map("recipient_name") @db.VarChar(255)
+  recipient_role  String?   @map("recipient_role") @db.VarChar(50)
+  conversation_id String?   @map("conversation_id") @db.VarChar(100)
+  msg_type        String    @default("DEPARTMENT") @map("msg_type") @db.VarChar(50)
+  patient_id      String?   @map("patient_id") @db.VarChar(50)
+  patient_name    String?   @map("patient_name") @db.VarChar(255)
+  message         String    @db.Text
+  is_urgent       Boolean   @default(false) @map("is_urgent")
+  status          String    @default("SENT") @map("status") @db.VarChar(50)
+  is_read         Boolean   @default(false) @map("is_read")
+  read_at         DateTime? @map("read_at")
+  attachment_url  String?   @map("attachment_url") @db.LongText
+  attachment_name String?   @map("attachment_name") @db.VarChar(255)
+  attachment_type String?   @map("attachment_type") @db.VarChar(100)
+  attachment_size String?   @map("attachment_size") @db.VarChar(50)
+  reply_to_id          Int?      @map("reply_to_id")
+  reply_to_snippet     String?   @map("reply_to_snippet") @db.VarChar(255)
+  reply_to_sender      String?   @map("reply_to_sender") @db.VarChar(255)
+  reactions_json       String?   @map("reactions_json") @db.Text
+  call_id              String?   @map("call_id") @db.VarChar(100)
+  delivered_at         DateTime? @map("delivered_at")
+  deleted_for_everyone Boolean   @default(false) @map("deleted_for_everyone")
+  deleted_by_users     String?   @map("deleted_by_users") @db.LongText
+  is_forwarded         Boolean   @default(false) @map("is_forwarded")
+  is_edited            Boolean   @default(false) @map("is_edited")
+  edited_at            DateTime? @map("edited_at")
+  created_at           DateTime  @default(now()) @map("created_at")
+
+  @@index([target_dept])
+  @@index([sender_dept])
+  @@index([conversation_id])
+  @@index([recipient_id])
+  @@index([sender_id])
+  @@map("chat_messages")
+}
+
+model CallLog {
+  id               String    @id @default(cuid())
+  conversation_id  String    @map("conversation_id") @db.VarChar(100)
+  caller_id        Int       @map("caller_id")
+  caller_name      String    @map("caller_name") @db.VarChar(255)
+  caller_role      String?   @map("caller_role") @db.VarChar(50)
+  caller_dept      String?   @map("caller_dept") @db.VarChar(100)
+  receiver_id      Int?      @map("receiver_id")
+  receiver_name    String?   @map("receiver_name") @db.VarChar(255)
+  receiver_role    String?   @map("receiver_role") @db.VarChar(50)
+  call_type        String    @default("VOICE") @map("call_type") @db.VarChar(20)
+  status           String    @default("CALLING") @map("status") @db.VarChar(50)
+  started_at       DateTime  @default(now()) @map("started_at")
+  connected_at     DateTime? @map("connected_at")
+  ended_at         DateTime? @map("ended_at")
+  duration_seconds Int       @default(0) @map("duration_seconds")
+  offer_sdp        String?   @map("offer_sdp") @db.LongText
+  answer_sdp       String?   @map("answer_sdp") @db.LongText
+  ice_candidates   String?   @map("ice_candidates") @db.LongText
+  created_at       DateTime  @default(now()) @map("created_at")
+
+  @@index([conversation_id])
+  @@index([caller_id])
+  @@index([receiver_id])
+  @@index([status])
+  @@map("call_logs")
+}
+
+model ConversationPreference {
+  id                   Int       @id @default(autoincrement())
+  conversation_id      String    @map("conversation_id") @db.VarChar(100)
+  user_id              Int       @map("user_id")
+  is_pinned            Boolean   @default(false) @map("is_pinned")
+  is_archived          Boolean   @default(false) @map("is_archived")
+  is_muted             Boolean   @default(false) @map("is_muted")
+  mute_until           DateTime? @map("mute_until")
+  draft_text           String?   @map("draft_text") @db.Text
+  last_read_message_id Int?      @map("last_read_message_id")
+  created_at           DateTime  @default(now()) @map("created_at")
+  updated_at           DateTime  @updatedAt @map("updated_at")
+
+  @@unique([conversation_id, user_id])
+  @@index([user_id])
+  @@map("conversation_preferences")
+}
+
+model UserPresence {
+  id         Int      @id @default(autoincrement())
+  user_id    Int      @unique @map("user_id")
+  user_name  String?  @map("user_name") @db.VarChar(255)
+  is_online  Boolean  @default(true) @map("is_online")
+  last_seen  DateTime @default(now()) @map("last_seen")
+  updated_at DateTime @updatedAt @map("updated_at")
+
+  @@index([user_id])
+  @@map("user_presence")
+}
+
+model ChatGroup {
+  id           String   @id @default(cuid())
+  name         String   @db.VarChar(255)
+  description  String?  @db.Text
+  avatar_url   String?  @db.VarChar(500)
+  created_by   Int      @map("created_by")
+  creator_name String   @map("creator_name") @db.VarChar(255)
+  members_json String   @map("members_json") @db.LongText
+  created_at   DateTime @default(now()) @map("created_at")
+  updated_at   DateTime @updatedAt @map("updated_at")
+
+  @@index([created_by])
+  @@map("chat_groups")
+}
+
+// ==========================================
+// NURSING MODELS & WORKFLOWS
+// ==========================================
+
+model NursingAssessment {
+  id                Int      @id @default(autoincrement())
+  patient_id        String   @map("patient_id") @db.VarChar(50)
+  admission_id      String?  @map("admission_id") @db.VarChar(50)
+  nurse_id          Int?     @map("nurse_id")
+  nurse_name        String   @map("nurse_name") @db.VarChar(255)
+  assessment_type   String   @default("INITIAL") @map("assessment_type") @db.VarChar(50)
+  general_condition String?  @map("general_condition") @db.VarChar(100)
+  consciousness     String?  @default("Alert & Oriented") @db.VarChar(100)
+  pain_level        Int?     @default(0) @map("pain_level")
+  mobility          String?  @default("Independent") @db.VarChar(100)
+  nutrition         String?  @default("Normal Diet") @db.VarChar(100)
+  hydration         String?  @default("Adequate") @db.VarChar(100)
+  respiratory       String?  @default("Clear / Unlabored") @db.VarChar(255)
+  cardiovascular    String?  @default("Regular rhythm / Good pulses") @db.VarChar(255)
+  neurological      String?  @default("Intact / PERRLA") @db.VarChar(255)
+  skin_condition    String?  @default("Intact / Warm & Dry") @db.VarChar(255)
+  elimination       String?  @default("Normal bowel & bladder") @db.VarChar(255)
+  allergies         String?  @db.Text
+  fall_risk         String?  @default("LOW") @map("fall_risk") @db.VarChar(50)
+  infection_risk    String?  @default("LOW") @map("infection_risk") @db.VarChar(50)
+  special_needs     String?  @map("special_needs") @db.Text
+  notes             String?  @db.Text
+  created_at        DateTime @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([admission_id])
+  @@map("nursing_assessments")
+}
+
+model NursingNote {
+  id                   Int      @id @default(autoincrement())
+  patient_id           String   @map("patient_id") @db.VarChar(50)
+  admission_id         String?  @map("admission_id") @db.VarChar(50)
+  nurse_id             Int?     @map("nurse_id")
+  nurse_name           String   @map("nurse_name") @db.VarChar(255)
+  note_type            String   @default("PROGRESS") @map("note_type") @db.VarChar(50)
+  patient_condition    String?  @map("patient_condition") @db.VarChar(100)
+  complaints           String?  @db.Text
+  symptoms             String?  @db.Text
+  observations         String?  @db.Text
+  interventions        String?  @db.Text
+  response_to_treatment String? @map("response_to_treatment") @db.Text
+  doctor_communicated  Boolean  @default(false) @map("doctor_communicated")
+  education_given      String?  @map("education_given") @db.Text
+  notes                String   @db.Text
+  created_at           DateTime @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([admission_id])
+  @@map("nursing_notes")
+}
+
+model MedicationAdministration {
+  id                Int       @id @default(autoincrement())
+  patient_id        String    @map("patient_id") @db.VarChar(50)
+  admission_id      String?   @map("admission_id") @db.VarChar(50)
+  prescription_id   String?   @map("prescription_id") @db.VarChar(50)
+  medicine_name     String    @map("medicine_name") @db.VarChar(255)
+  dosage            String    @db.VarChar(100)
+  route             String?   @default("Oral") @db.VarChar(50)
+  frequency         String?   @db.VarChar(100)
+  scheduled_time    String    @map("scheduled_time") @db.VarChar(100)
+  administered_time String?   @map("administered_time") @db.VarChar(100)
+  nurse_id          Int?      @map("nurse_id")
+  nurse_name        String    @map("nurse_name") @db.VarChar(255)
+  status            String    @default("GIVEN") @db.VarChar(50) // GIVEN, NOT_GIVEN, REFUSED, HELD, DELAYED
+  reason_not_given  String?   @map("reason_not_given") @db.Text
+  five_rights_verified Boolean @default(true) @map("five_rights_verified")
+  notes             String?   @db.Text
+  created_at        DateTime  @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([admission_id])
+  @@index([status])
+  @@map("medication_administrations")
+}
+
+model IvMonitoring {
+  id                  Int       @id @default(autoincrement())
+  patient_id          String    @map("patient_id") @db.VarChar(50)
+  admission_id        String?   @map("admission_id") @db.VarChar(50)
+  fluid_name          String    @map("fluid_name") @db.VarChar(255) // Normal Saline 0.9%, Ringer's Lactate, Dextrose 5%
+  fluid_type          String?   @default("Crystalloid") @map("fluid_type") @db.VarChar(100)
+  volume_ml           Int       @map("volume_ml")
+  rate_ml_hr          Int       @map("rate_ml_hr")
+  start_time          String    @map("start_time") @db.VarChar(100)
+  expected_completion String?   @map("expected_completion") @db.VarChar(100)
+  actual_completion   String?   @map("actual_completion") @db.VarChar(100)
+  iv_site             String?   @default("Left Forearm") @map("iv_site") @db.VarChar(100)
+  site_condition      String?   @default("Clean & Intact, No Phlebitis") @map("site_condition") @db.VarChar(255)
+  nurse_id            Int?      @map("nurse_id")
+  nurse_name          String    @map("nurse_name") @db.VarChar(255)
+  status              String    @default("RUNNING") @db.VarChar(50) // RUNNING, COMPLETED, DISCONTINUED, PAUSED
+  notes               String?   @db.Text
+  created_at          DateTime  @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([admission_id])
+  @@map("iv_monitorings")
+}
+
+model FluidBalance {
+  id             Int      @id @default(autoincrement())
+  patient_id     String   @map("patient_id") @db.VarChar(50)
+  admission_id   String?  @map("admission_id") @db.VarChar(50)
+  record_date    String   @map("record_date") @db.VarChar(100)
+  record_time    String   @map("record_time") @db.VarChar(100)
+  nurse_id       Int?     @map("nurse_id")
+  nurse_name     String   @map("nurse_name") @db.VarChar(255)
+  oral_in        Int      @default(0) @map("oral_in")
+  iv_in          Int      @default(0) @map("iv_in")
+  blood_in       Int      @default(0) @map("blood_in")
+  other_in       Int      @default(0) @map("other_in")
+  total_intake   Int      @default(0) @map("total_intake")
+  urine_out      Int      @default(0) @map("urine_out")
+  vomit_out      Int      @default(0) @map("vomit_out")
+  drain_out      Int      @default(0) @map("drain_out")
+  stool_out      Int      @default(0) @map("stool_out")
+  other_out      Int      @default(0) @map("other_out")
+  total_output   Int      @default(0) @map("total_output")
+  fluid_balance  Int      @default(0) @map("fluid_balance")
+  notes          String?  @db.Text
+  created_at     DateTime @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([admission_id])
+  @@map("fluid_balances")
+}
+
+model NursingTask {
+  id                 Int       @id @default(autoincrement())
+  patient_id         String?   @map("patient_id") @db.VarChar(50)
+  patient_name       String?   @map("patient_name") @db.VarChar(255)
+  admission_id       String?   @map("admission_id") @db.VarChar(50)
+  ward_name          String?   @map("ward_name") @db.VarChar(100)
+  bed_no             String?   @map("bed_no") @db.VarChar(50)
+  task_type          String    @map("task_type") @db.VarChar(100) // Vitals, Medication, Dressing, Blood Sugar, IV Check, Education, Observation
+  title              String    @db.VarChar(255)
+  description        String?   @db.Text
+  priority           String    @default("NORMAL") @db.VarChar(50) // NORMAL, HIGH, URGENT, CRITICAL
+  due_date           String    @map("due_date") @db.VarChar(100)
+  due_time           String?   @map("due_time") @db.VarChar(100)
+  assigned_nurse_id  Int?      @map("assigned_nurse_id")
+  assigned_nurse_name String?  @map("assigned_nurse_name") @db.VarChar(255)
+  status             String    @default("PENDING") @db.VarChar(50) // PENDING, IN_PROGRESS, COMPLETED, CANCELLED
+  completed_at       DateTime? @map("completed_at")
+  completed_by       String?   @map("completed_by") @db.VarChar(255)
+  notes              String?   @db.Text
+  created_at         DateTime  @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([ward_name])
+  @@index([status])
+  @@map("nursing_tasks")
+}
+
+model NursingHandover {
+  id                   Int       @id @default(autoincrement())
+  ward_name            String    @map("ward_name") @db.VarChar(100)
+  shift                String    @db.VarChar(50) // MORNING, AFTERNOON, NIGHT
+  from_nurse_id        Int?      @map("from_nurse_id")
+  from_nurse_name      String    @map("from_nurse_name") @db.VarChar(255)
+  to_nurse_id          Int?      @map("to_nurse_id")
+  to_nurse_name        String?   @map("to_nurse_name") @db.VarChar(255)
+  handover_date        String    @map("handover_date") @db.VarChar(100)
+  handover_time        String    @map("handover_time") @db.VarChar(100)
+  patient_summary_json String?   @map("patient_summary_json") @db.Text
+  critical_notes       String?   @map("critical_notes") @db.Text
+  pending_tasks_notes  String?   @map("pending_tasks_notes") @db.Text
+  acknowledged         Boolean   @default(false)
+  acknowledged_at      DateTime? @map("acknowledged_at")
+  created_at           DateTime  @default(now()) @map("created_at")
+
+  @@index([ward_name])
+  @@index([shift])
+  @@map("nursing_handovers")
+}
+
+model WoundCare {
+  id             Int       @id @default(autoincrement())
+  patient_id     String    @map("patient_id") @db.VarChar(50)
+  admission_id   String?   @map("admission_id") @db.VarChar(50)
+  wound_location String    @map("wound_location") @db.VarChar(255)
+  wound_condition String   @map("wound_condition") @db.VarChar(255)
+  dressing_type  String    @map("dressing_type") @db.VarChar(255)
+  procedure_done String?   @map("procedure_done") @db.Text
+  before_obs     String?   @map("before_obs") @db.Text
+  after_obs      String?   @map("after_obs") @db.Text
+  infection_signs String?  @default("None") @map("infection_signs") @db.VarChar(255)
+  next_due_date  String?   @map("next_due_date") @db.VarChar(100)
+  nurse_id       Int?      @map("nurse_id")
+  nurse_name     String    @map("nurse_name") @db.VarChar(255)
+  notes          String?   @db.Text
+  created_at     DateTime  @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@map("wound_care_records")
+}
+
+model PatientEducation {
+  id                  Int      @id @default(autoincrement())
+  patient_id          String   @map("patient_id") @db.VarChar(50)
+  admission_id        String?  @map("admission_id") @db.VarChar(50)
+  topic               String   @db.VarChar(255) // Medication, Diet, Wound Care, Hygiene, Warning Signs, Follow-up
+  education_details   String   @map("education_details") @db.Text
+  understanding_level String?  @default("Good Comprehension") @map("understanding_level") @db.VarChar(100)
+  recipient           String?  @default("Patient & Family") @map("recipient") @db.VarChar(100)
+  nurse_id            Int?     @map("nurse_id")
+  nurse_name          String   @map("nurse_name") @db.VarChar(255)
+  created_at          DateTime @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@map("patient_educations")
+}
+
+model NursingDischarge {
+  id                      Int      @id @default(autoincrement())
+  patient_id              String   @map("patient_id") @db.VarChar(50)
+  admission_id            String   @map("admission_id") @db.VarChar(50)
+  final_vitals_json       String?  @map("final_vitals_json") @db.Text
+  patient_condition       String?  @map("patient_condition") @db.VarChar(255)
+  med_instructions        String?  @map("med_instructions") @db.Text
+  wound_instructions      String?  @map("wound_instructions") @db.Text
+  follow_up_instructions  String?  @map("follow_up_instructions") @db.Text
+  belongings_checked      Boolean  @default(true) @map("belongings_checked")
+  nursing_summary         String   @map("nursing_summary") @db.Text
+  nurse_id                Int?     @map("nurse_id")
+  nurse_name              String   @map("nurse_name") @db.VarChar(255)
+  created_at              DateTime @default(now()) @map("created_at")
+
+  @@index([patient_id])
+  @@index([admission_id])
+  @@map("nursing_discharges")
+}
+
+model IncidentReport {
+  id                  Int      @id @default(autoincrement())
+  patient_id          String?  @map("patient_id") @db.VarChar(50)
+  patient_name        String?  @map("patient_name") @db.VarChar(255)
+  admission_id        String?  @map("admission_id") @db.VarChar(50)
+  incident_type       String   @map("incident_type") @db.VarChar(100) // Fall, Medication Error, Deterioration, Equipment, Other
+  incident_date       String   @map("incident_date") @db.VarChar(100)
+  incident_time       String   @map("incident_time") @db.VarChar(100)
+  location            String   @db.VarChar(255)
+  description         String   @db.Text
+  immediate_action    String   @map("immediate_action") @db.Text
+  nurse_id            Int?     @map("nurse_id")
+  nurse_name          String   @map("nurse_name") @db.VarChar(255)
+  supervisor_notified Boolean  @default(true) @map("supervisor_notified")
+  supervisor_name     String?  @map("supervisor_name") @db.VarChar(255)
+  status              String   @default("REPORTED") @db.VarChar(50) // REPORTED, UNDER_REVIEW, RESOLVED
+  created_at          DateTime @default(now()) @map("created_at")
+
+  @@index([incident_type])
+  @@index([status])
+  @@map("incident_reports")
+}
+
+model NurseShift {
+  id         Int       @id @default(autoincrement())
+  nurse_id   Int       @map("nurse_id")
+  nurse_name String    @map("nurse_name") @db.VarChar(255)
+  ward_name  String    @map("ward_name") @db.VarChar(100)
+  shift      String    @db.VarChar(50) // Morning, Afternoon, Night
+  start_time DateTime  @default(now()) @map("start_time")
+  end_time   DateTime? @map("end_time")
+  status     String    @default("ACTIVE") @db.VarChar(50) // ACTIVE, COMPLETED
+  notes      String?   @db.Text
+
+  @@index([nurse_id])
+  @@index([ward_name])
+  @@map("nurse_shifts")
+}
+
+model NurseAssignment {
+  id                Int      @id @default(autoincrement())
+  nurse_id          Int      @map("nurse_id")
+  nurse_name        String   @map("nurse_name") @db.VarChar(255)
+  ward_name         String   @map("ward_name") @db.VarChar(100)
+  shift             String   @default("Morning") @db.VarChar(50)
+  patient_ids_json  String?  @map("patient_ids_json") @db.Text // JSON array of assigned patient IDs or bed numbers
+  assigned_date     String   @map("assigned_date") @db.VarChar(100)
+  status            String   @default("Active") @db.VarChar(50)
+  notes             String?  @db.Text
+  created_at        DateTime @default(now()) @map("created_at")
+
+  @@index([nurse_id])
+  @@index([ward_name])
+  @@map("nurse_assignments")
+}
+
+model NewbornDelivery {
+  id                      Int      @id @default(autoincrement())
+  delivery_id             String   @unique @map("delivery_id") @db.VarChar(50)
+  mother_id               String   @map("mother_id") @db.VarChar(50)
+  mother_name             String   @map("mother_name") @db.VarChar(255)
+  baby_name               String?  @map("baby_name") @db.VarChar(255)
+  gender                  String   @default("Male") @db.VarChar(20) // Male, Female
+  birth_datetime          DateTime @default(now()) @map("birth_datetime")
+  gestational_age_weeks   Int?     @default(39) @map("gestational_age_weeks")
+  delivery_type           String   @default("Spontaneous Vaginal Delivery (SVD)") @map("delivery_type") @db.VarChar(100)
+  birth_weight_kg         Float    @default(3.2) @map("birth_weight_kg")
+  head_circumference_cm   Float?   @default(34.5) @map("head_circumference_cm")
+  length_cm               Float?   @default(50.0) @map("length_cm")
+  apgar_1min              Int      @default(9) @map("apgar_1min")
+  apgar_5min              Int      @default(10) @map("apgar_5min")
+  apgar_10min             Int?     @map("apgar_10min")
+  resuscitation_required  Boolean  @default(false) @map("resuscitation_required")
+  cry_at_birth            String   @default("Immediate & Vigorous") @map("cry_at_birth") @db.VarChar(100)
+  cord_clamping_status    String?  @default("Delayed Cord Clamping (DCC) Done") @map("cord_clamping_status") @db.VarChar(100)
+  vitamin_k_administered  Boolean  @default(true) @map("vitamin_k_administered")
+  eye_ointment_applied    Boolean  @default(true) @map("eye_ointment_applied")
+  bcg_polio_given         Boolean  @default(false) @map("bcg_polio_given")
+  birth_attendant         String   @map("birth_attendant") @db.VarChar(255)
+  pediatrician_attending  String?  @map("pediatrician_attending") @db.VarChar(255)
+  complications           String?  @default("None") @map("complications") @db.VarChar(500)
+  admission_ward          String   @default("Maternity Ward (Rooming-in)") @map("admission_ward") @db.VarChar(100)
+  bed_no                  String?  @map("bed_no") @db.VarChar(50)
+  maternal_blood_group    String?  @map("maternal_blood_group") @db.VarChar(20)
+  status                  String   @default("HEALTHY") @db.VarChar(50) // HEALTHY, OBSERVATION, NICU_ADMITTED, DISCHARGED
+  notes                   String?  @db.Text
+  created_at              DateTime @default(now()) @map("created_at")
+  updated_at              DateTime @updatedAt @map("updated_at")
+
+  @@index([mother_id])
+  @@index([delivery_type])
+  @@index([status])
+  @@map("newborn_deliveries")
+}
+
+model LaborPartograph {
+  id                      Int      @id @default(autoincrement())
+  mother_id               String   @map("mother_id") @db.VarChar(50)
+  mother_name             String   @map("mother_name") @db.VarChar(255)
+  cervical_dilation_cm    Float?   @default(4.0) @map("cervical_dilation_cm")
+  fetal_heart_rate_bpm    Int?     @default(140) @map("fetal_heart_rate_bpm")
+  contractions_per_10min  Int?     @default(3) @map("contractions_per_10min")
+  contraction_duration_sec Int?    @default(40) @map("contraction_duration_sec")
+  membrane_status         String?  @default("Intact") @map("membrane_status") @db.VarChar(50)
+  liquor_color            String?  @default("Clear") @map("liquor_color") @db.VarChar(50)
+  moulding                String?  @default("0") @db.VarChar(50)
+  descent_of_head         String?  @default("4/5") @map("descent_of_head") @db.VarChar(50)
+  maternal_bp             String?  @default("120/80") @map("maternal_bp") @db.VarChar(50)
+  maternal_pulse          Int?     @default(80) @map("maternal_pulse")
+  oxytocin_drops_min      Int?     @default(0) @map("oxytocin_drops_min")
+  recorded_by             String?  @default("Midwife / Nurse") @map("recorded_by") @db.VarChar(255)
+  notes                   String?  @db.Text
+  created_at              DateTime @default(now()) @map("created_at")
+
+  @@index([mother_id])
+  @@map("labor_partographs")
+}
+
+model PostnatalCheck {
+  id                      Int      @id @default(autoincrement())
+  mother_id               String   @map("mother_id") @db.VarChar(50)
+  mother_name             String   @map("mother_name") @db.VarChar(255)
+  baby_id                 String?  @map("baby_id") @db.VarChar(50)
+  hours_postpartum        Int?     @default(2) @map("hours_postpartum")
+  fundal_height           String?  @default("At Umbilicus, Well Contracted") @map("fundal_height") @db.VarChar(100)
+  lochia_amount           String?  @default("Moderate Rubra") @map("lochia_amount") @db.VarChar(50)
+  perineum_status         String?  @default("Intact / Healing Well") @map("perineum_status") @db.VarChar(100)
+  pph_risk_level          String?  @default("LOW") @map("pph_risk_level") @db.VarChar(50)
+  blood_pressure          String?  @default("118/76") @map("blood_pressure") @db.VarChar(50)
+  pulse                   Int?     @default(78)
+  temperature             Float?   @default(98.4)
+  breast_condition        String?  @default("Soft / Colostrum Present") @map("breast_condition") @db.VarChar(100)
+  voiding_status          String?  @default("Normal / Spontaneous") @map("voiding_status") @db.VarChar(100)
+  emotional_status        String?  @default("Bonding Well / Calm") @map("emotional_status") @db.VarChar(100)
+  newborn_feeding         String?  @default("Exclusive Breastfeeding") @map("newborn_feeding") @db.VarChar(100)
+  examined_by             String?  @default("Midwife / Nurse") @map("examined_by") @db.VarChar(255)
+  notes                   String?  @db.Text
+  created_at              DateTime @default(now()) @map("created_at")
+
+  @@index([mother_id])
+  @@map("postnatal_checks")
+}
+
+// ─────────────────────────────────────────────
+// INVENTORY & DEPOT MODULE
+// ─────────────────────────────────────────────
+
+model InventoryCategory {
+  id          Int      @id @default(autoincrement())
+  name        String   @db.VarChar(100)
+  description String?  @db.Text
+  color       String?  @default("#0091EA") @db.VarChar(20)
+  created_at  DateTime @default(now()) @map("created_at")
+  updated_at  DateTime @updatedAt @map("updated_at")
+
+  items InventoryItem[]
+
+  @@map("inventory_categories")
+}
+
+model InventoryItem {
+  id             Int                @id @default(autoincrement())
+  item_code      String             @unique @map("item_code") @db.VarChar(50)
+  name           String             @db.VarChar(255)
+  category_id    Int?               @map("category_id")
+  category_name  String             @default("Other") @map("category_name") @db.VarChar(100)
+  item_type      String             @default("Other") @map("item_type") @db.VarChar(50)
+  description    String?            @db.Text
+  unit           String             @default("Units") @db.VarChar(50)
+  quantity       Float              @default(0)
+  min_stock      Float              @default(0) @map("min_stock")
+  reorder_level  Float?             @default(10) @map("reorder_level")
+  purchase_price Float              @default(0) @map("purchase_price")
+  selling_price  Float?             @default(0) @map("selling_price")
+  supplier_id    Int?               @map("supplier_id")
+  supplier_name  String?            @map("supplier_name") @db.VarChar(255)
+  batch_number   String?            @map("batch_number") @db.VarChar(100)
+  mfg_date       String?            @map("mfg_date") @db.VarChar(30)
+  expiry_date    String?            @map("expiry_date") @db.VarChar(30)
+  location       String?            @db.VarChar(255)
+  status         String             @default("In Stock") @db.VarChar(30)
+  generic_name   String?            @map("generic_name") @db.VarChar(255)
+  brand          String?            @db.VarChar(100)
+  created_at     DateTime           @default(now()) @map("created_at")
+  updated_at     DateTime           @updatedAt @map("updated_at")
+
+  category    InventoryCategory?          @relation(fields: [category_id], references: [id])
+  supplier    InventorySupplier?          @relation(fields: [supplier_id], references: [id])
+  stock_ins   InventoryStockIn[]
+  stock_outs  InventoryStockOut[]
+  adjustments InventoryStockAdjustment[]
+
+  @@index([category_id])
+  @@index([supplier_id])
+  @@index([status])
+  @@index([item_type])
+  @@map("inventory_items")
+}
+
+model InventorySupplier {
+  id             Int      @id @default(autoincrement())
+  name           String   @db.VarChar(255)
+  company        String?  @db.VarChar(255)
+  phone          String?  @db.VarChar(50)
+  email          String?  @db.VarChar(255)
+  address        String?  @db.Text
+  contact_person String?  @map("contact_person") @db.VarChar(255)
+  status         String   @default("Active") @db.VarChar(30)
+  notes          String?  @db.Text
+  created_at     DateTime @default(now()) @map("created_at")
+  updated_at     DateTime @updatedAt @map("updated_at")
+
+  items          InventoryItem[]
+  stock_ins      InventoryStockIn[]
+  purchase_orders InventoryPurchaseOrder[]
+
+  @@map("inventory_suppliers")
+}
+
+model InventoryStockIn {
+  id             Int      @id @default(autoincrement())
+  ref_no         String   @map("ref_no") @db.VarChar(50)
+  item_id        Int      @map("item_id")
+  item_name      String   @map("item_name") @db.VarChar(255)
+  quantity       Float
+  unit           String   @db.VarChar(50)
+  supplier_id    Int?     @map("supplier_id")
+  supplier_name  String?  @map("supplier_name") @db.VarChar(255)
+  batch_number   String?  @map("batch_number") @db.VarChar(100)
+  purchase_price Float    @default(0) @map("purchase_price")
+  expiry_date    String?  @map("expiry_date") @db.VarChar(30)
+  location       String?  @db.VarChar(255)
+  received_by    String   @map("received_by") @db.VarChar(255)
+  date_received  String   @map("date_received") @db.VarChar(30)
+  notes          String?  @db.Text
+  created_at     DateTime @default(now()) @map("created_at")
+
+  item     InventoryItem      @relation(fields: [item_id], references: [id])
+  supplier InventorySupplier? @relation(fields: [supplier_id], references: [id])
+
+  @@index([item_id])
+  @@index([supplier_id])
+  @@map("inventory_stock_in")
+}
+
+model InventoryStockOut {
+  id          Int      @id @default(autoincrement())
+  ref_no      String   @map("ref_no") @db.VarChar(50)
+  item_id     Int      @map("item_id")
+  item_name   String   @map("item_name") @db.VarChar(255)
+  quantity    Float
+  unit        String   @db.VarChar(50)
+  department  String   @db.VarChar(100)
+  reason      String   @db.VarChar(255)
+  issued_by   String   @map("issued_by") @db.VarChar(255)
+  date        String   @db.VarChar(30)
+  notes       String?  @db.Text
+  created_at  DateTime @default(now()) @map("created_at")
+
+  item InventoryItem @relation(fields: [item_id], references: [id])
+
+  @@index([item_id])
+  @@map("inventory_stock_out")
+}
+
+model InventoryPurchaseOrder {
+  id                String   @id @default(cuid())
+  po_number         String   @unique @map("po_number") @db.VarChar(50)
+  invoice_no        String?  @map("invoice_no") @db.VarChar(100)
+  supplier_id       Int?     @map("supplier_id")
+  supplier_name     String   @map("supplier_name") @db.VarChar(255)
+  order_date        String   @map("order_date") @db.VarChar(30)
+  expected_delivery String?  @map("expected_delivery") @db.VarChar(30)
+  received_date     String?  @map("received_date") @db.VarChar(30)
+  total_amount      Float    @default(0) @map("total_amount")
+  amount_paid       Float?   @default(0) @map("amount_paid")
+  debt_balance      Float?   @default(0) @map("debt_balance")
+  payment_method    String?  @default("Credit") @map("payment_method") @db.VarChar(50)
+  payment_status    String?  @default("UNPAID") @map("payment_status") @db.VarChar(50)
+  due_date          String?  @map("due_date") @db.VarChar(30)
+  status            String   @default("Draft") @db.VarChar(30)
+  created_by        String   @map("created_by") @db.VarChar(255)
+  notes             String?  @db.Text
+  created_at        DateTime @default(now()) @map("created_at")
+  updated_at        DateTime @updatedAt @map("updated_at")
+
+  supplier InventorySupplier?          @relation(fields: [supplier_id], references: [id])
+  items    InventoryPurchaseOrderItem[]
+  payments SupplierPayment[]
+
+  @@index([supplier_id])
+  @@index([status])
+  @@index([payment_status])
+  @@map("inventory_purchase_orders")
+}
+
+model InventoryPurchaseOrderItem {
+  id                Int     @id @default(autoincrement())
+  po_id             String  @map("po_id")
+  item_id           Int?    @map("item_id")
+  item_name         String  @map("item_name") @db.VarChar(255)
+  category          String? @default("General") @db.VarChar(100)
+  quantity_ordered  Float   @default(1) @map("quantity_ordered")
+  quantity_received Float?  @default(0) @map("quantity_received")
+  quantity_damaged  Float?  @default(0) @map("quantity_damaged")
+  quantity          Float   @default(1)
+  unit              String  @db.VarChar(50)
+  unit_price        Float   @map("unit_price")
+  selling_price     Float?  @default(0) @map("selling_price")
+  total             Float   @default(0)
+  batch_number      String? @map("batch_number") @db.VarChar(100)
+  expiry_date       String? @map("expiry_date") @db.VarChar(30)
+  status            String? @default("Pending") @db.VarChar(50)
+
+  po InventoryPurchaseOrder @relation(fields: [po_id], references: [id], onDelete: Cascade)
+
+  @@index([po_id])
+  @@map("inventory_purchase_order_items")
+}
+
+model InventoryStockAdjustment {
+  id           Int      @id @default(autoincrement())
+  item_id      Int      @map("item_id")
+  item_name    String   @map("item_name") @db.VarChar(255)
+  current_qty  Float    @map("current_qty")
+  actual_qty   Float    @map("actual_qty")
+  adjustment   Float
+  reason       String   @db.VarChar(255)
+  adjusted_by  String   @map("adjusted_by") @db.VarChar(255)
+  date         String   @db.VarChar(30)
+  notes        String?  @db.Text
+  created_at   DateTime @default(now()) @map("created_at")
+
+  item InventoryItem @relation(fields: [item_id], references: [id])
+
+  @@index([item_id])
+  @@map("inventory_stock_adjustments")
+}
+
+model PharmacyStockRequest {
+  id                 Int       @id @default(autoincrement())
+  request_no         String    @unique @map("request_no") @db.VarChar(50)
+  item_id            Int?      @map("item_id")
+  item_name          String    @map("item_name") @db.VarChar(255)
+  category           String?   @default("Medicine") @db.VarChar(100)
+  quantity_requested Float     @map("quantity_requested")
+  quantity_approved  Float?    @default(0) @map("quantity_approved")
+  unit               String?   @default("Units") @db.VarChar(50)
+  urgency            String?   @default("Normal") @db.VarChar(50) // Normal, High, Urgent
+  status             String    @default("PENDING") @db.VarChar(50) // PENDING, APPROVED, FULFILLED, REJECTED
+  requested_by       String    @map("requested_by") @db.VarChar(255)
+  approved_by        String?   @map("approved_by") @db.VarChar(255)
+  fulfilled_by       String?   @map("fulfilled_by") @db.VarChar(255)
+  fulfilled_at       DateTime? @map("fulfilled_at")
+  reason             String?   @db.Text
+  notes              String?   @db.Text
+  created_at         DateTime  @default(now()) @map("created_at")
+  updated_at         DateTime  @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@index([item_name])
+  @@map("pharmacy_stock_requests")
+}
+
+model SupplierPayment {
+  id             Int       @id @default(autoincrement())
+  payment_no     String    @unique @map("payment_no") @db.VarChar(50)
+  po_id          String?   @map("po_id")
+  supplier_id    Int?      @map("supplier_id")
+  supplier_name  String    @map("supplier_name") @db.VarChar(255)
+  amount         Float     @default(0)
+  payment_method String    @default("Cash") @map("payment_method") @db.VarChar(50)
+  payment_date   String    @map("payment_date") @db.VarChar(30)
+  reference_no   String?   @map("reference_no") @db.VarChar(100)
+  paid_by        String    @map("paid_by") @db.VarChar(255)
+  notes          String?   @db.Text
+  created_at     DateTime  @default(now()) @map("created_at")
+
+  po InventoryPurchaseOrder? @relation(fields: [po_id], references: [id], onDelete: SetNull)
+
+  @@index([po_id])
+  @@index([supplier_name])
+  @@map("supplier_payments")
+}
+
+model Invoice {
+  id              Int           @id @default(autoincrement())
+  invoice_no      String        @unique @map("invoice_no") @db.VarChar(100)
+  patient_id      String?       @map("patient_id") @db.VarChar(100)
+  patient_name    String        @map("patient_name") @db.VarChar(255)
+  department      String?       @default("Reception") @db.VarChar(100)
+  service_type    String?       @default("General") @map("service_type") @db.VarChar(100)
+  issue_date      DateTime      @default(now()) @map("issue_date")
+  due_date        DateTime?     @map("due_date")
+  subtotal        Float         @default(0)
+  discount        Float         @default(0)
+  tax             Float         @default(0)
+  total_amount    Float         @default(0) @map("total_amount")
+  amount_paid     Float         @default(0) @map("amount_paid")
+  balance_due     Float         @default(0) @map("balance_due")
+  status          String        @default("UNPAID") @db.VarChar(50)
+  notes           String?       @db.Text
+  created_by_id   Int?          @map("created_by_id")
+  created_by_name String        @default("System Staff") @map("created_by_name") @db.VarChar(255)
+  created_by_role String        @default("Staff") @map("created_by_role") @db.VarChar(50)
+  cancelled_at    DateTime?     @map("cancelled_at")
+  cancelled_by    String?       @map("cancelled_by") @db.VarChar(255)
+  cancel_reason   String?       @map("cancel_reason") @db.Text
+  created_at      DateTime      @default(now()) @map("created_at")
+  updated_at      DateTime      @default(now()) @updatedAt @map("updated_at")
+
+  items           InvoiceItem[]
+
+  @@index([patient_id])
+  @@index([issue_date])
+  @@index([status])
+  @@map("invoices")
+}
+
+model InvoiceItem {
+  id          Int      @id @default(autoincrement())
+  invoice_id  Int      @map("invoice_id")
+  item_name   String   @map("item_name") @db.VarChar(255)
+  description String?  @db.VarChar(500)
+  quantity    Float    @default(1)
+  unit_price  Float    @default(0) @map("unit_price")
+  amount      Float    @default(0)
+  created_at  DateTime @default(now()) @map("created_at")
+
+  invoice     Invoice  @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+
+  @@index([invoice_id])
+  @@map("invoice_items")
+}
+
+model FinanceTransaction {
+  id               Int      @id @default(autoincrement())
+  transaction_no   String   @unique @map("transaction_no") @db.VarChar(100)
+  patient_id       String?  @map("patient_id") @db.VarChar(100)
+  patient_name     String   @map("patient_name") @db.VarChar(255)
+  type             String   @db.VarChar(50)
+  action_performed String   @map("action_performed") @db.VarChar(255)
+  reference_no     String?  @map("reference_no") @db.VarChar(100)
+  debit            Float    @default(0)
+  credit           Float    @default(0)
+  net_amount       Float    @default(0) @map("net_amount")
+  payment_method   String?  @map("payment_method") @db.VarChar(50)
+  staff_id         Int?     @map("staff_id")
+  staff_name       String   @map("staff_name") @db.VarChar(255)
+  staff_role       String   @map("staff_role") @db.VarChar(50)
+  notes            String?  @db.Text
+  department       String?  @default("General") @db.VarChar(100)
+  created_at       DateTime @default(now()) @map("created_at")
+  updated_at       DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([patient_id])
+  @@index([type])
+  @@index([created_at])
+  @@index([staff_id])
+  @@map("finance_transactions")
+}
+
+model Expense {
+  id               Int       @id @default(autoincrement())
+  expense_no       String    @unique @map("expense_no") @db.VarChar(50)
+  category         String    @db.VarChar(100)
+  sub_category     String?   @map("sub_category") @db.VarChar(100)
+  title            String    @db.VarChar(255)
+  description      String?   @db.Text
+  amount           Float
+  expense_date     DateTime  @map("expense_date")
+  paid_to          String    @map("paid_to") @db.VarChar(255)
+
+  // Staff Salary Specialized Fields
+  employee_id      Int?      @map("employee_id")
+  employee_name    String?   @map("employee_name") @db.VarChar(255)
+  department       String?   @db.VarChar(100)
+  salary_month     String?   @map("salary_month") @db.VarChar(50)
+  basic_salary     Float?    @default(0.0) @map("basic_salary")
+  allowance        Float?    @default(0.0)
+  bonus            Float?    @default(0.0)
+  deduction        Float?    @default(0.0)
+  net_salary       Float?    @default(0.0) @map("net_salary")
+
+  // Payment & Reference
+  payment_method   String    @default("Cash") @map("payment_method") @db.VarChar(50)
+  payment_status   String    @default("Paid") @map("payment_status") @db.VarChar(50)
+  payment_date     DateTime? @map("payment_date")
+  reference_no     String?   @map("reference_no") @db.VarChar(100)
+  transaction_id   String?   @map("transaction_id") @db.VarChar(100)
+  payment_id       Int?      @map("payment_id")
+  batch_ref        String?   @map("batch_ref") @db.VarChar(100)
+  attachment_url   String?   @map("attachment_url") @db.Text
+  attachment_name  String?   @map("attachment_name") @db.VarChar(255)
+
+  // Audit & Soft Delete / Void
+  created_by_id    Int?      @map("created_by_id")
+  created_by_name  String?   @map("created_by_name") @db.VarChar(255)
+  updated_by_id    Int?      @map("updated_by_id")
+  updated_by_name  String?   @map("updated_by_name") @db.VarChar(255)
+  is_void          Boolean   @default(false) @map("is_void")
+  void_reason      String?   @map("void_reason") @db.Text
+  voided_at        DateTime? @map("voided_at")
+  voided_by        String?   @map("voided_by") @db.VarChar(255)
+
+  created_at       DateTime  @default(now()) @map("created_at")
+  updated_at       DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  // Relations
+  employee         User?     @relation("EmployeeExpenses", fields: [employee_id], references: [id], onDelete: SetNull)
+
+  @@index([category])
+  @@index([sub_category])
+  @@index([expense_date])
+  @@index([employee_id])
+  @@index([payment_status])
+  @@index([transaction_id])
+  @@index([payment_id])
+  @@index([batch_ref])
+  @@index([created_at])
+  @@index([is_void])
+  @@map("expenses")
+}
