@@ -10,6 +10,9 @@ import { isAdminRole, getNormalizedRole, getStaffNameVariants, getReceptionistOw
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const where: any = {}
     if (user && !isAdminRole(user)) {
       const role = getNormalizedRole(user)
@@ -52,6 +55,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const body = await req.json()
     const {
       patient_name,
@@ -110,7 +116,7 @@ export async function POST(req: Request) {
     const existingActiveRad = await prisma.radiologyRequest.findFirst({
       where: {
         patient_id: pId,
-        status: { notIn: ['Completed', 'COMPLETED', 'Cancelled', 'CANCELLED'] }
+        status: { notIn: ['Completed', 'COMPLETED', 'Prescribed', 'PRESCRIBED', 'Archived', 'ARCHIVED', 'Cancelled', 'CANCELLED'] }
       },
       orderBy: { id: 'desc' }
     })
@@ -176,12 +182,18 @@ export async function POST(req: Request) {
       return NextResponse.json(updated, { status: 200 })
     }
 
+    const rawDoc = String(doctor_name || doctorName || '').trim()
+    const isGenericDoc = !rawDoc || ['general physician', 'attending physician', 'attending doctor', 'hospital physician', 'hospital doctor', 'doctor'].includes(rawDoc.toLowerCase())
+    const resolvedDoctorName = (user && getNormalizedRole(user) === 'DOCTOR' && user.full_name && isGenericDoc)
+      ? user.full_name
+      : (rawDoc && !isGenericDoc ? rawDoc : (user?.full_name || 'Attending Physician'))
+
     const created = await prisma.radiologyRequest.create({
       data: {
         patient_name: pName,
         patient_id: pId,
         visit_id: visit_id || visitId || null,
-        doctor_name: doctor_name || doctorName || user?.full_name || 'Attending Physician',
+        doctor_name: resolvedDoctorName,
         created_by_id: user?.id || null,
         scan_type: sType,
         body_part: body_part || bodyPart || 'Chest',

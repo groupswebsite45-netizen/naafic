@@ -24,8 +24,8 @@ export default function AdminSettingsPage() {
     hospitalName: 'NAAFIC SPECIALIST HOSPITAL',
     subtitle: 'Management System & Clinical Operations',
     phone: '+252 61 555 0100',
-    email: 'info@somaliamericanhospital.so',
-    address: 'Airport Road, Wadajir District, Mogadishu, Somalia',
+    email: 'info@naafichospital.so',
+    address: 'Ceelsacudi, Horseed, Abudwak, Somalia',
     currency: 'USD ($)',
     timezone: 'East Africa Time (UTC+3)'
   })
@@ -55,6 +55,15 @@ export default function AdminSettingsPage() {
     if (!isAuthenticated && !storedToken) {
       router.replace('/login')
     }
+    try {
+      const saved = typeof window !== 'undefined' ? localStorage.getItem('naafic_hospital_settings') : null
+      if (saved) {
+        const parsed = JSON.parse(saved)
+        if (parsed.hospitalForm) setHospitalForm(prev => ({ ...prev, ...parsed.hospitalForm }))
+        if (parsed.modules) setModules(prev => ({ ...prev, ...parsed.modules }))
+        if (parsed.security) setSecurity(prev => ({ ...prev, ...parsed.security }))
+      }
+    } catch {}
   }, [isAuthenticated])
 
   const handleSaveSettings = (e: React.FormEvent) => {
@@ -85,11 +94,16 @@ export default function AdminSettingsPage() {
     }
 
     setSaving(true)
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('naafic_hospital_settings', JSON.stringify({ hospitalForm, modules, security, savedAt: new Date().toISOString() }))
+      }
+    } catch {}
     setTimeout(() => {
       setSaving(false)
-      setToastMessage('✓ Hospital System Settings saved successfully!')
+      setToastMessage('✓ NAAFIC Hospital System Settings saved successfully!')
       setTimeout(() => setToastMessage(''), 4000)
-    }, 600)
+    }, 300)
   }
 
   const activeModuleCount = Object.values(modules).filter(Boolean).length

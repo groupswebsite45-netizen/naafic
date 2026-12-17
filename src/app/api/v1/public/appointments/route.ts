@@ -4,6 +4,13 @@ export const revalidate = 0
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import {
+  getDoctorAvailability,
+  getWeekdayDisplayName,
+  getWeekdayShortFromDate,
+  normalizeSlotLabel,
+} from '@/lib/doctorAvailability'
+import { autoCancelMissedAppointments } from '@/lib/appointmentExpiry'
+import {
   validatePatientName,
   validateEmail,
   validatePublicPhone,
@@ -82,73 +89,83 @@ export async function POST(req: Request) {
     const department = deptRes.value
     const message = msgRes.value
 
-    // Ensure appointment date is today or in the future
-    const now = new Date()
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    if (date < todayStr) {
+    // Enforce appointment date strictly equals today's current date (Africa/Mogadishu EAT, UTC+3)
+    const todayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Africa/Mogadishu',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+    if (date !== todayStr) {
       return NextResponse.json(
-        { detail: 'Appointment date cannot be in the past. Please choose today or a future date.' },
+        { detail: `Appointment date is locked to today (${todayStr}) and cannot be changed.` },
         { status: 400 }
       )
     }
 
     // Verify selected doctor exists in real hospital database (or resolve default active doctor)
     let resolvedDoctorName = doctorName
+    let resolvedDoctorId: number | null = null
     let resolvedDepartment = department
     if (resolvedDoctorName) {
       const matchedDoctor = await prisma.user.findFirst({
         where: { role: 'DOCTOR', is_active: true, full_name: resolvedDoctorName },
-        select: { full_name: true, department: true },
+        select: { id: true, full_name: true, department: true },
       })
       if (matchedDoctor) {
+        resolvedDoctorId = matchedDoctor.id
         resolvedDoctorName = matchedDoctor.full_name
-        if (!resolvedDepartment && matchedDoctor.department) {
+        if (matchedDoctor.department) {
           resolvedDepartment = matchedDoctor.department
         }
       }
     } else {
       const deptDoctor = await prisma.user.findFirst({
         where: { role: 'DOCTOR', is_active: true, department: resolvedDepartment },
-        select: { full_name: true },
+        select: { id: true, full_name: true },
       })
       const fallbackDoctor = deptDoctor || (await prisma.user.findFirst({
         where: { role: 'DOCTOR', is_active: true },
-        select: { full_name: true },
+        select: { id: true, full_name: true },
         orderBy: { id: 'asc' },
       }))
+      resolvedDoctorId = fallbackDoctor?.id ?? null
       resolvedDoctorName = fallbackDoctor?.full_name || 'On-Duty Specialist'
     }
 
-    const combinedAppointmentTime = `${date} ${time}`
+    const normalizedTime = normalizeSlotLabel(time)
+    const combinedAppointmentTime = `${date} ${normalizedTime}`
 
-    // Prevent double-booking the exact same doctor + date + time slot
-    const slotConflict = await prisma.appointment.findFirst({
-      where: {
-        doctor_name: resolvedDoctorName,
-        appointment_time: combinedAppointmentTime,
-        status: { notIn: ['Cancelled', 'Cancelled (Refunded)', 'No Show'] },
-      },
-      select: { id: true },
-    })
-    if (slotConflict) {
+    // 0. DOCTOR SELF-MANAGED AVAILABILITY CHECK (ON/OFF + Working Days + Custom Time Slots)
+    const docAvail = await getDoctorAvailability(resolvedDoctorId, resolvedDoctorName)
+    if (!docAvail.is_available || docAvail.available_slots.length === 0) {
+      const noteText = docAvail.unavailable_note ? ` (${docAvail.unavailable_note})` : ''
       return NextResponse.json(
-        { detail: `The ${time} slot with ${resolvedDoctorName} on ${date} is already booked. Please choose another time.` },
+        {
+          code: 'DOCTOR_UNAVAILABLE',
+          detail: `${resolvedDoctorName} is currently Not Available for online booking${noteText}. Dhakhtarkani hadda ma furin waqti online booking ah — fadlan dooro dhakhtar kale.`,
+        },
         { status: 409 }
       )
     }
-
-    // Prevent duplicate active booking for the same patient on the same date
-    const existingPatientApt = await prisma.appointment.findFirst({
-      where: {
-        patient_name: patientName,
-        appointment_time: { startsWith: date },
-        status: { in: ['Scheduled', 'Confirmed', 'Waiting', 'Arrived', 'In Progress'] },
-      },
-      select: { id: true, appointment_time: true },
-    })
-    if (existingPatientApt) {
+    const requestedDay = getWeekdayShortFromDate(date)
+    if (requestedDay && docAvail.working_days.length > 0 && !docAvail.working_days.includes(requestedDay)) {
+      const dayDisplay = getWeekdayDisplayName(requestedDay)
       return NextResponse.json(
-        { detail: `You already have an active appointment on ${date} (${existingPatientApt.appointment_time}). Please contact reception if you need to reschedule.` },
+        {
+          code: 'DOCTOR_DAY_OFF',
+          detail: `${resolvedDoctorName} ma shaqeeyo maalinta ${dayDisplay}. Maalmaha uu diyaar yahay: ${docAvail.working_days.join(', ')}. Fadlan dooro maalin kale.`,
+        },
+        { status: 409 }
+      )
+    }
+    const allowedSlotsNormalized = new Set(docAvail.available_slots.map((s) => normalizeSlotLabel(s)))
+    if (!allowedSlotsNormalized.has(normalizedTime)) {
+      return NextResponse.json(
+        {
+          code: 'SLOT_NOT_AVAILABLE',
+          detail: `Waqtigan (${normalizedTime}) kuma jiro waqtiyada uu ${resolvedDoctorName} available yahay. Fadlan dooro mid ka mid ah waqtiyada u furan.`,
+        },
         { status: 409 }
       )
     }
@@ -158,6 +175,75 @@ export async function POST(req: Request) {
       where: { phone },
       select: { patient_id: true },
     }).catch(() => null)
+
+    // 1. STRICT DUPLICATE PERSON GUARD:
+    // Block duplicate active booking ONLY by phone number or email (never by name alone, since two people can share the same name)
+    const phoneDigits = phone.replace(/\D/g, '')
+    const last9Phone = phoneDigits.length >= 9 ? phoneDigits.slice(-9) : phoneDigits
+    const activeStatuses = ['Pending', 'Scheduled', 'Confirmed', 'Waiting', 'Arrived', 'In Progress']
+
+    // Free up any expired/missed unpaid appointments before duplicate & slot checks
+    await autoCancelMissedAppointments()
+
+    const activeAppointments = await prisma.appointment.findMany({
+      where: {
+        status: { in: activeStatuses },
+      },
+      select: {
+        id: true,
+        patient_name: true,
+        patient_id: true,
+        doctor_name: true,
+        appointment_time: true,
+        notes: true,
+        status: true,
+      },
+      orderBy: { id: 'desc' },
+      take: 300,
+    })
+
+    const lowerEmail = email.trim().toLowerCase()
+
+    const duplicatePersonApt = activeAppointments.find((apt) => {
+      if (matchedPatient?.patient_id && apt.patient_id === matchedPatient.patient_id) return true
+      const notesStr = (apt.notes || '').toLowerCase()
+      if (lowerEmail && notesStr.includes(`email: ${lowerEmail}`)) return true
+      if (last9Phone && last9Phone.length >= 7) {
+        const notesDigits = notesStr.replace(/\D/g, '')
+        if (notesDigits.includes(last9Phone)) return true
+      }
+      return false
+    })
+
+    if (duplicatePersonApt) {
+      const refCode = `APT-${String(duplicatePersonApt.id).padStart(5, '0')}`
+      return NextResponse.json(
+        {
+          code: 'DUPLICATE_BOOKING',
+          detail: `Horay ayaad booking u samaysatay! You already have an active booking (${refCode} • ${duplicatePersonApt.appointment_time} • ${duplicatePersonApt.doctor_name}). Lama ogola in mar labaad booking la sameeyo ilaa ballanta hore dhammaato.`,
+        },
+        { status: 409 }
+      )
+    }
+
+    // 2. STRICT PER-DOCTOR TIME-SLOT GUARD:
+    // Each doctor has their own independent schedule; two people CANNOT book the same doctor at the same date + time
+    const normalizedDoctor = resolvedDoctorName.trim().toLowerCase()
+    const slotConflict = activeAppointments.find((apt) => {
+      const aptTimeNorm = (apt.appointment_time || '').trim().replace(/\s+/g, ' ').toUpperCase()
+      const aptDocNorm = (apt.doctor_name || '').trim().toLowerCase()
+      return aptTimeNorm === combinedAppointmentTime && aptDocNorm === normalizedDoctor
+    })
+
+    if (slotConflict) {
+      return NextResponse.json(
+        {
+          code: 'TIME_SLOT_TAKEN',
+          detail: `Waqtigan (${normalizedTime} — ${date}) ee ${resolvedDoctorName} horay ayaa loo qabsaday! Two people cannot book the same doctor at the same time. Fadlan dooro waqti kale ama dhakhtar kale.`,
+        },
+        { status: 409 }
+      )
+    }
 
     const formattedNotes = [
       `[Online Website Booking]`,
@@ -186,12 +272,21 @@ export async function POST(req: Request) {
         },
       })
 
+      const bookingRef = `APT-${String(apt.id).padStart(5, '0')}`
+      await tx.appointment.update({
+        where: { id: apt.id },
+        data: {
+          transaction_id: bookingRef,
+          notes: `[Booking ID: ${bookingRef}] | ${formattedNotes}`,
+        },
+      })
+
       // Notify Reception & Admin immediately inside the existing Hospital Notification Center
       try {
         await tx.notification.create({
           data: {
-            title: 'New Online Appointment Request',
-            message: `${patientName} (${phone}) booked ${resolvedDepartment} with ${resolvedDoctorName} on ${combinedAppointmentTime}.`,
+            title: `New Online Booking (${bookingRef})`,
+            message: `[${bookingRef}] ${patientName} (${phone}) booked ${resolvedDepartment} with ${resolvedDoctorName} on ${combinedAppointmentTime}.`,
             type: 'QUEUE',
             priority: 'HIGH',
             recipient_role: 'RECEPTIONIST',

@@ -34,8 +34,15 @@ export async function GET(req: Request) {
       let totalSalesRevenue = 0
 
       for (const p of pharmacyPayments) {
-        const pDate = new Date(p.created_at)
+        if ((p as any).is_void) continue
+        const st = String(p.status || '').toLowerCase()
+        const svc = String(p.service_type || '').toUpperCase()
+        if (svc === 'PHARMACY_DEBT') continue
+        if (!['paid', 'completed', 'partial', 'partially paid'].includes(st)) continue
         const amt = Number(p.amount || 0)
+        if (amt <= 0) continue
+
+        const pDate = new Date(p.created_at)
         totalSalesRevenue += amt
 
         if (pDate >= today) {
@@ -131,7 +138,12 @@ export async function GET(req: Request) {
 
       // 7. Pending Prescription Payments
       const allPrescriptions = await prisma.prescription.findMany()
-      const pendingPrescriptions = allPrescriptions.filter(p => p.payment_status !== 'Paid' && !p.reception_verified)
+      const pendingPrescriptions = allPrescriptions.filter(p => {
+        const ps = String(p.payment_status || '').toUpperCase()
+        const ds = String(p.dispense_status || '').toUpperCase()
+        if (ps === 'PAID' || ps.includes('EXTERNAL') || ds === 'EXTERNAL_PHARMACY') return false
+        return Math.max(0, Number(p.total_amount || 0) - Number(p.paid_amount || 0)) > 0.01
+      })
       const pendingPrescriptionPaymentsCount = pendingPrescriptions.length
       const totalPrescriptionsCount = allPrescriptions.length
 

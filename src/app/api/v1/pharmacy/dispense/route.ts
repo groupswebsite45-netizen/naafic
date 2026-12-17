@@ -15,25 +15,27 @@ export async function POST(req: Request) {
       pharmacist_name, 
       batch_id, 
       quantity: requestedQuantity,
+      action,
       notes 
     } = body
 
     if (!prescription_id) {
       return NextResponse.json({ detail: 'Prescription ID is required.' }, { status: 400 })
     }
-    if (requestedQuantity !== undefined && requestedQuantity !== null && String(requestedQuantity).trim() !== '') {
+    const isZeroQtyAction = action === 'COMPLETE' || action === 'START'
+    if (!isZeroQtyAction && requestedQuantity !== undefined && requestedQuantity !== null && String(requestedQuantity).trim() !== '') {
       const qRes = validateQuantity(requestedQuantity, 'Dispensed quantity')
       if (!qRes.valid) return NextResponse.json({ detail: qRes.error }, { status: 400 })
     }
 
-    // 1. Fetch prescription
+    // 1. Fetch prescription (never include { id: undefined } inside Prisma OR)
+    const numRxId = Number(prescription_id)
+    const rxOr: any[] = [{ prescription_id: String(prescription_id) }]
+    if (!isNaN(numRxId) && Number.isInteger(numRxId) && numRxId > 0) {
+      rxOr.push({ id: numRxId })
+    }
     const prescription = await prisma.prescription.findFirst({
-      where: {
-        OR: [
-          { prescription_id: String(prescription_id) },
-          { id: isNaN(Number(prescription_id)) ? undefined : Number(prescription_id) }
-        ]
-      }
+      where: { OR: rxOr }
     })
 
     if (!prescription) {
@@ -253,14 +255,16 @@ export async function POST(req: Request) {
     const todayStr = new Date().toISOString().split('T')[0]
 
     if (batch_id) {
+      const numBatchId = Number(batch_id)
+      const batchOr: any[] = [
+        { batch_id: String(batch_id) },
+        { batch_number: String(batch_id) }
+      ]
+      if (!isNaN(numBatchId) && Number.isInteger(numBatchId) && numBatchId > 0) {
+        batchOr.push({ id: numBatchId })
+      }
       selectedBatch = await prisma.medicineBatch.findFirst({
-        where: {
-          OR: [
-            { batch_id: String(batch_id) },
-            { batch_number: String(batch_id) },
-            { id: isNaN(Number(batch_id)) ? undefined : Number(batch_id) }
-          ]
-        }
+        where: { OR: batchOr }
       })
     }
 

@@ -12,6 +12,9 @@ import { isAdminRole, getNormalizedRole, getStaffNameVariants, getReceptionistOw
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const { searchParams } = new URL(req.url)
     const skip = parseInt(searchParams.get('skip') || '0', 10)
     const limit = parseInt(searchParams.get('limit') || '500', 10)
@@ -83,6 +86,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const body = await req.json()
     const {
       patient_name,
@@ -119,7 +125,11 @@ export async function POST(req: Request) {
 
     const pName = nameRes.value
     const pId = idRes.value
-    const docName = doctor_name || doctorName || user?.full_name || 'Attending Physician'
+    const rawDoc = String(doctor_name || doctorName || '').trim()
+    const isGenericDoc = !rawDoc || ['general physician', 'attending physician', 'attending doctor', 'hospital physician', 'hospital doctor', 'doctor'].includes(rawDoc.toLowerCase())
+    const docName = (user && getNormalizedRole(user) === 'DOCTOR' && user.full_name && isGenericDoc)
+      ? user.full_name
+      : (rawDoc && !isGenericDoc ? rawDoc : (user?.full_name || 'Attending Physician'))
     const vId = (visit_id !== undefined && visit_id !== null && String(visit_id).trim())
       ? String(visit_id).trim()
       : ((visitId !== undefined && visitId !== null && String(visitId).trim()) ? String(visitId).trim() : null)
@@ -131,7 +141,7 @@ export async function POST(req: Request) {
       const rxStage =
         (existingActiveRx.payment_status || '').toUpperCase() === 'PAID' || existingActiveRx.reception_verified
           ? 'Ready to Dispense in Pharmacy'
-          : 'Pending Payment at Reception'
+          : 'Pending Payment at Pharmacy'
       return NextResponse.json(
         {
           code: 'DUPLICATE_ACTIVE_PRESCRIPTION',
@@ -142,8 +152,8 @@ export async function POST(req: Request) {
       )
     }
 
-    const rxCount = await prisma.prescription.count()
-    const presIdStr = `RX-${10025 + rxCount}`
+    const latestRx = await prisma.prescription.findFirst({ orderBy: { id: 'desc' }, select: { id: true } })
+    const presIdStr = `RX-${10025 + (latestRx?.id || 0) + 1}`
 
     const inventoryMeds = await prisma.medicine.findMany()
 
@@ -246,6 +256,9 @@ export async function POST(req: Request) {
         }
       })
 
+      // Automatically transition completed Diagnostic Results for this patient to 'Prescribed'
+      await markCompletedDiagnosticsAsPrescribed(pId, pName)
+
       // Automatically create linked Pending Pharmacy Payment record in billing queue
       await createPendingPharmacyPayment(newPrescription, totalFee, processedItems)
       await notifyReceptionAndPharmacyNewRx(newPrescription, totalFee, processedItems.length)
@@ -310,7 +323,10 @@ export async function POST(req: Request) {
       }
     })
 
-    // Automatically create linked Pending Pharmacy Payment record in Reception & Pharmacy billing queues
+    // Automatically transition completed Diagnostic Results for this patient to 'Prescribed'
+    await markCompletedDiagnosticsAsPrescribed(pId, pName)
+
+    // Automatically create linked Pending Pharmacy Payment record in Pharmacy billing queue
     await createPendingPharmacyPayment(newPrescription, totalFee, singleItem)
     await notifyReceptionAndPharmacyNewRx(newPrescription, totalFee, 1)
 
@@ -318,6 +334,34 @@ export async function POST(req: Request) {
   } catch (err: any) {
     console.error('Create prescription error:', err)
     return NextResponse.json({ detail: err.message || 'Server error' }, { status: 500 })
+  }
+}
+
+async function markCompletedDiagnosticsAsPrescribed(patientId: string, patientName: string) {
+  try {
+    const patOr: any[] = []
+    if (patientId) patOr.push({ patient_id: patientId })
+    if (patientName) patOr.push({ patient_name: patientName })
+    if (patOr.length === 0) return
+
+    await Promise.all([
+      prisma.labRequest.updateMany({
+        where: {
+          OR: patOr,
+          status: { in: ['Completed', 'COMPLETED', 'Results Ready'] }
+        },
+        data: { status: 'Prescribed' }
+      }).catch(() => {}),
+      prisma.radiologyRequest.updateMany({
+        where: {
+          OR: patOr,
+          status: { in: ['Completed', 'COMPLETED', 'Results Ready'] }
+        },
+        data: { status: 'Prescribed' }
+      }).catch(() => {})
+    ])
+  } catch (err) {
+    console.warn('Failed to mark completed diagnostics as Prescribed:', err)
   }
 }
 

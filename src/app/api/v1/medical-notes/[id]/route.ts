@@ -100,7 +100,7 @@ async function handleUpdate(req: Request, idStr: string) {
       data: updateData
     })
 
-    // Two-way synchronization: update or create patient's Prescription & Dispensing Record
+    // Two-way synchronization: update medication text on existing prescription WITHOUT bypassing payment/dispensing
     if (medication) {
       try {
         const existingRx = await prisma.prescription.findFirst({
@@ -114,70 +114,25 @@ async function handleUpdate(req: Request, idStr: string) {
         })
 
         if (existingRx) {
-          const updatedRx = await prisma.prescription.update({
+          await prisma.prescription.update({
             where: { id: existingRx.id },
             data: {
               medication,
               dosage: dosage || existingRx.dosage,
               duration: duration || existingRx.duration,
-              notes: instructions || existingRx.notes,
-              payment_status: 'PAID',
-              dispense_status: 'DISPENSED',
-              status: 'DISPENSED'
+              instructions: instructions || existingRx.instructions
             }
           })
 
-          await prisma.dispensingRecord.updateMany({
-            where: {
-              OR: [
-                { prescription_id: existingRx.prescription_id || String(existingRx.id) },
-                { patient_id: note.patient_id }
-              ]
-            },
-            data: {
-              medicine_name: medication,
-              dosage: dosage || existingRx.dosage
-            }
-          })
-        } else {
-          const newRx = await prisma.prescription.create({
-            data: {
-              prescription_id: `RX-${Date.now().toString().slice(-6)}`,
-              patient_name: note.patient_name,
-              patient_id: note.patient_id,
-              visit_id: note.visit_id,
-              doctor_name: note.doctor_name || 'Attending Physician',
-              medication,
-              dosage: dosage || '1 Tablet daily',
-              duration: duration || '7 Days',
-              instructions: instructions || 'Take after meals as directed',
-              quantity: 15,
-              payment_status: 'PAID',
-              dispense_status: 'DISPENSED',
-              status: 'DISPENSED',
-              dispensed_by: 'Staff Pharmacist Zahra',
-              dispensed_at: new Date(),
-              notes: 'Medication dispensed and verified by Hospital Pharmacy [STAMP: OFFICIAL SOMALI AMERICAN PHARMACY DISPENSED]'
-            }
-          })
-
-          await prisma.dispensingRecord.create({
-            data: {
-              dispense_id: `DSP-${Date.now().toString().slice(-6)}`,
-              prescription_id: newRx.prescription_id,
-              patient_id: note.patient_id,
-              patient_name: note.patient_name,
-              doctor_name: note.doctor_name || 'Attending Physician',
-              medicine_name: medication,
-              dosage: dosage || '1 Tablet daily',
-              batch_number: 'NAAFIC-2026',
-              quantity: 15,
-              pharmacist_name: 'Staff Pharmacist Zahra',
-              reception_staff: 'Front Desk Cashier',
-              dispensed_at: new Date(),
-              status: 'Completed'
-            }
-          })
+          if (existingRx.prescription_id) {
+            await prisma.dispensingRecord.updateMany({
+              where: { prescription_id: existingRx.prescription_id },
+              data: {
+                medicine_name: medication,
+                dosage: dosage || existingRx.dosage
+              }
+            })
+          }
         }
       } catch (syncErr) {
         console.error('MedicalNote sync to Prescription/DispensingRecord error:', syncErr)

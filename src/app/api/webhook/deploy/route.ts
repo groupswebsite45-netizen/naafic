@@ -6,22 +6,27 @@ import crypto from 'crypto'
 import { spawn } from 'child_process'
 import path from 'path'
 
-const WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET || 'SomaliAmerican2026SecOps!'
+const WEBHOOK_SECRET = process.env.GITHUB_WEBHOOK_SECRET || ''
 
 export async function POST(req: NextRequest) {
   try {
+    if (!WEBHOOK_SECRET) {
+      return NextResponse.json({ error: 'Webhook not configured' }, { status: 503 })
+    }
     const rawBody = await req.text()
     const signature = req.headers.get('x-hub-signature-256') || ''
     const secretParam = req.nextUrl.searchParams.get('secret')
 
     let isAuthorized = false
 
-    if (secretParam && secretParam === WEBHOOK_SECRET) {
+    if (secretParam && secretParam.length === WEBHOOK_SECRET.length && crypto.timingSafeEqual(Buffer.from(secretParam), Buffer.from(WEBHOOK_SECRET))) {
       isAuthorized = true
     } else if (signature) {
       const hmac = crypto.createHmac('sha256', WEBHOOK_SECRET)
       const digest = 'sha256=' + hmac.update(rawBody).digest('hex')
-      if (crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(digest))) {
+      const sigBuf = Buffer.from(signature)
+      const digBuf = Buffer.from(digest)
+      if (sigBuf.length === digBuf.length && crypto.timingSafeEqual(sigBuf, digBuf)) {
         isAuthorized = true
       }
     }
@@ -50,7 +55,7 @@ export async function POST(req: NextRequest) {
       env: {
         ...process.env,
         PATH: `/home/user/.local/node/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH}`,
-        PM2_HOME: '/home/user/web/somaliamerican.somroyaltech.com/private/.pm2'
+        PM2_HOME: process.env.PM2_HOME || '/opt/naafic-hms/.pm2'
       }
     })
     child.unref()

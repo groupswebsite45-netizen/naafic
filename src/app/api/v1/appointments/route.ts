@@ -4,6 +4,7 @@ export const revalidate = 0
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { syncDueAppointmentsToDoctorQueue } from '@/lib/appointmentQueueSync'
+import { autoCancelMissedAppointments, isAppointmentMissed } from '@/lib/appointmentExpiry'
 import { requireReception } from '@/lib/auth'
 import { validatePatientName, validateAmount } from '@/lib/validation'
 import { checkPatientActiveWorkflow } from '@/lib/workflowDuplicateGuard'
@@ -24,6 +25,8 @@ const VALID_APPOINTMENT_STATUSES = [
 export async function GET(req: Request) {
   try {
     const user = await requireReception(req)
+    // Auto-cancel unpaid bookings whose booked time has passed (>30 min grace)
+    await autoCancelMissedAppointments()
     const { searchParams } = new URL(req.url)
     const rawSkip = parseInt(searchParams.get('skip') || '0', 10)
     const rawLimit = parseInt(searchParams.get('limit') || '500', 10)
@@ -76,8 +79,15 @@ export async function GET(req: Request) {
         }
       }
 
+      const bookingId = `APT-${String(apt.id).padStart(5, '0')}`
+      const isMissed =
+        !['Arrived', 'Completed', 'Cancelled', 'Cancelled (Refunded)', 'No Show'].includes(apt.status || '') &&
+        isAppointmentMissed(apt.appointment_time, apt.created_at, 0)
       return {
         ...apt,
+        booking_id: bookingId,
+        reference: bookingId,
+        is_missed: isMissed,
         patientName: apt.patient_name,
         doctor: apt.doctor_name,
         time: aptTime,
@@ -246,8 +256,28 @@ export async function POST(req: Request) {
     }
 
     // Format combined date and time: "YYYY-MM-DD HH:MM AM"
-    const combinedAppointmentTime = rawTime.includes('-') ? rawTime : `${selectedDate} ${rawTime}`
+    const normalizedRawTime = rawTime.replace(/\s+/g, ' ').toUpperCase()
+    const combinedAppointmentTime = normalizedRawTime.includes('-') ? normalizedRawTime : `${selectedDate} ${normalizedRawTime}`
     const cleanStatus = status && VALID_APPOINTMENT_STATUSES.includes(status) ? status : (status === 'Arrived' ? 'Arrived' : 'Waiting')
+
+    // 4. STRICT PER-DOCTOR TIME-SLOT GUARD: Prevent two different patients from booking the same doctor at the exact same date + time
+    const sameSlotBooking = await prisma.appointment.findFirst({
+      where: {
+        doctor_name: dName,
+        appointment_time: combinedAppointmentTime,
+        status: { notIn: ['Cancelled', 'Cancelled (Refunded)', 'No Show', 'Completed'] }
+      },
+      select: { id: true, patient_name: true, doctor_name: true }
+    })
+    if (sameSlotBooking) {
+      return NextResponse.json(
+        {
+          code: 'TIME_SLOT_TAKEN',
+          detail: `Waqtigan (${combinedAppointmentTime}) ee ${dName} horay ayaa loo qabsaday! Two patients cannot book the same doctor at the same time. Please choose another available time or doctor.`
+        },
+        { status: 409 }
+      )
+    }
 
     const newAppointment = await prisma.$transaction(async (tx) => {
       const apt = await tx.appointment.create({

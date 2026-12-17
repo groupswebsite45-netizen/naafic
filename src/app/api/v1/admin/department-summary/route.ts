@@ -171,7 +171,7 @@ export async function GET(req: NextRequest) {
       // ── Pharmacy count queries ──────────────────────────────────────────────
       prisma.prescription.count(),
       prisma.prescription.count({
-        where: { payment_status: { in: ['Pending Payment', 'PENDING', 'Pending', 'PARTIAL', 'Partial'] } }
+        where: { payment_status: { in: ['Pending Payment', 'PENDING', 'Pending', 'PARTIAL', 'Partial', 'Partially Paid'] } }
       }),
       prisma.prescription.count({
         where: {
@@ -195,7 +195,7 @@ export async function GET(req: NextRequest) {
       prisma.admission.count({ where: { status: 'ADMITTED' } }),
       prisma.admission.count({ where: { created_at: { gte: today } } }),
       prisma.admission.count({
-        where: { status: 'DISCHARGED', created_at: { gte: today } }
+        where: { status: 'DISCHARGED', updated_at: { gte: today } }
       }),
       prisma.admission.count({
         where: { status: { in: ['OBSERVATION', 'Observation', 'Under Observation', 'UNDER_OBSERVATION'] } }
@@ -204,14 +204,16 @@ export async function GET(req: NextRequest) {
       prisma.wardBed.count({ where: { status: 'AVAILABLE' } }),
       prisma.wardBed.count({ where: { status: 'OCCUPIED' } }),
 
-      // ── Revenue aggregates ─────────────────────────────────────────────────
+      // ── Revenue aggregates (exclude void & PHARMACY_DEBT to prevent double counting) ──
       prisma.payment.aggregate({
         _sum: { amount: true },
         where: {
           created_at: { gte: today },
+          is_void: false,
           status: { in: ['Paid', 'PAID', 'Completed', 'COMPLETED'] },
+          service_type: { not: 'PHARMACY_DEBT' },
           OR: [
-            { service_type: { in: ['Pharmacy', 'PHARMACY', 'Medicine', 'Prescription'] } },
+            { service_type: { in: ['Pharmacy', 'PHARMACY', 'Medicine', 'Prescription', 'Pharmacy POS', 'PHARMACY_POS'] } },
             { department: { contains: 'Pharmacy' } },
           ]
         }
@@ -219,9 +221,11 @@ export async function GET(req: NextRequest) {
       prisma.payment.aggregate({
         _sum: { amount: true },
         where: {
+          is_void: false,
           status: { in: ['Paid', 'PAID', 'Completed', 'COMPLETED'] },
+          service_type: { not: 'PHARMACY_DEBT' },
           OR: [
-            { service_type: { in: ['Pharmacy', 'PHARMACY', 'Medicine', 'Prescription'] } },
+            { service_type: { in: ['Pharmacy', 'PHARMACY', 'Medicine', 'Prescription', 'Pharmacy POS', 'PHARMACY_POS'] } },
             { department: { contains: 'Pharmacy' } },
           ]
         }
@@ -230,7 +234,7 @@ export async function GET(req: NextRequest) {
       prisma.prescription.aggregate({
         _sum: { total_amount: true, paid_amount: true },
         where: {
-          payment_status: { in: ['Pending Payment', 'PENDING', 'Pending', 'PARTIAL', 'Partial'] }
+          payment_status: { in: ['Pending Payment', 'PENDING', 'Pending', 'PARTIAL', 'Partial', 'Partially Paid'] }
         }
       }),
     ])

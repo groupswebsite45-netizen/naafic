@@ -4,6 +4,7 @@ export const revalidate = 0
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
+import { isAdminRole } from '@/lib/userIsolation'
 import { validateFutureExpiryDate } from '@/lib/validation'
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
@@ -100,7 +101,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
     }
 
     const currentUser = await getCurrentUser(req).catch(() => null)
-    const isAdmin = currentUser?.role === 'ADMIN'
+    const isAdmin = Boolean(currentUser && isAdminRole(currentUser))
     const existingMed = await prisma.medicine.findUnique({ where: { id: medId } })
     if (!existingMed) {
       return NextResponse.json({ detail: 'Medicine not found' }, { status: 404 })
@@ -150,7 +151,7 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
   try {
     const currentUser = await getCurrentUser(req).catch(() => null)
-    if (currentUser?.role !== 'ADMIN') {
+    if (!currentUser || !isAdminRole(currentUser)) {
       return NextResponse.json(
         { detail: 'Forbidden: Only Hospital Administration can delete medicines from the hospital formulary.' },
         { status: 403 }

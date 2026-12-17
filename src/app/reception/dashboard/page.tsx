@@ -84,22 +84,21 @@ const getReceptionUrlPathForTab = (tab: string): string => {
 }
 
 function getInitialReceptionTab(pathname?: string | null): string {
-  try {
-    const currentPath = pathname || (typeof window !== 'undefined' ? window.location?.pathname : '')
-    if (currentPath) {
-      const segments = currentPath.split('/').filter(Boolean)
-      if (segments.length >= 2 && segments[0] === 'reception') {
-        return normalizeReceptionTab(segments[1])
-      }
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search)
+    const qTab = params.get('tab')
+    if (qTab) return normalizeReceptionTab(qTab)
+  }
+  let path = pathname
+  if (!path && typeof window !== 'undefined') {
+    path = window.location.pathname
+  }
+  if (path) {
+    const segments = path.split('/').filter(Boolean)
+    if (segments.length >= 2) {
+      return normalizeReceptionTab(segments[1])
     }
-    if (typeof window !== 'undefined' && window.location?.search) {
-      const params = new URLSearchParams(window.location.search)
-      const tabParam = params?.get('tab')
-      if (tabParam) {
-        return normalizeReceptionTab(tabParam)
-      }
-    }
-  } catch (_) {}
+  }
   return 'dashboard'
 }
 
@@ -1247,12 +1246,18 @@ export default function ReceptionDashboardPage() {
     value: any
   ) => {
     if (dept === 'Laboratory') {
+      // Laboratory test prices are FIXED from lab_test_master and cannot be manually altered at Reception
+      if (field === 'price') return
       setUnifiedLabRows(prev => prev.map(row => {
         if (row.id === id) {
-          return {
+          const nextRow = {
             ...row,
-            [field]: field === 'price' ? (value === '' ? '' : Number(value)) : value
+            [field]: value
           }
+          if (field === 'name') {
+            nextRow.price = labTestService.resolveTestPrice(String(value || ''), masterLabTests)
+          }
+          return nextRow
         }
         return row
       }))
@@ -1842,6 +1847,7 @@ export default function ReceptionDashboardPage() {
       )
       const listToRefer = targetRxs.length > 0 ? targetRxs : patientEntry.prescriptions
       const updatedList: any[] = []
+      let lastError = ''
       for (const rx of listToRefer) {
         const res = await fetch(`/api/v1/prescriptions/${rx.id}/external`, {
           method: 'POST',
@@ -1850,10 +1856,17 @@ export default function ReceptionDashboardPage() {
             reason: 'Out of stock in Hospital Pharmacy — Referred to External Pharmacy with Doctor Prescription'
           })
         })
-        const data = await res.json()
+        const data = await res.json().catch(() => ({}))
         if (res.ok && data.prescription) {
           updatedList.push(data.prescription)
+        } else {
+          lastError = data?.detail || `Failed to refer prescription (${res.status})`
         }
+      }
+
+      if (updatedList.length === 0) {
+        alert(lastError || 'Could not refer prescription to external pharmacy. Please try again.')
+        return
       }
 
       if (updatedList.length > 0) {
@@ -2294,11 +2307,14 @@ export default function ReceptionDashboardPage() {
   }
 
   const handleUpdatePricingItem = (id: string, field: 'name' | 'price', value: string) => {
+    // Laboratory test prices are FIXED from lab_test_master and cannot be manually altered
+    if (field === 'price') return
     setLabPricingItems(prev => prev.map(item => {
       if (item.id === id) {
         return {
           ...item,
-          [field]: field === 'price' ? (value === '' ? '' : Number(value)) : value
+          name: value,
+          price: labTestService.resolveTestPrice(value, masterLabTests)
         }
       }
       return item
@@ -2725,9 +2741,17 @@ export default function ReceptionDashboardPage() {
       .reduce((acc, p) => acc + (Number(p.amount) || 0), 0)
   }, [payments])
 
+  const isRegistrationPaymentRecord = (p: any) => {
+    const summary = String(p.services_summary || p.servicesSummary || '').toLowerCase()
+    const dept = String(p.department || '').toLowerCase()
+    const svc = String(p.service_type || p.serviceType || '').toLowerCase()
+    const inv = String(p.invoice_no || p.invoiceNo || '').toLowerCase()
+    return summary.includes('registration') || dept === 'registration' || svc === 'registration' || inv.startsWith('inv-reg-')
+  }
+
   const regFeesCollection = useMemo(() => {
     return payments
-      .filter(p => !isExpensePayment(p) && (p.services_summary || p.servicesSummary || '').toLowerCase().includes('registration') && (p.status === 'Paid' || p.status === 'Completed'))
+      .filter(p => !isExpensePayment(p) && isRegistrationPaymentRecord(p) && (p.status === 'Paid' || p.status === 'Completed'))
       .reduce((acc, p) => acc + (Number(p.amount) || 0), 0)
   }, [payments])
 
@@ -2752,8 +2776,7 @@ export default function ReceptionDashboardPage() {
         if (isExpensePayment(p)) return false
         const isPaid = p.status === 'Paid' || p.status === 'Completed'
         if (!isPaid) return false
-        const summary = (p.services_summary || p.servicesSummary || '').toLowerCase()
-        if (!summary.includes('registration')) return false
+        if (!isRegistrationPaymentRecord(p)) return false
         if (!p.created_at && !p.createdAt && !p.date) return true
         const pDate = new Date(p.created_at || p.createdAt || p.date).toLocaleDateString('en-US')
         return pDate === todayStr
@@ -3384,12 +3407,23 @@ export default function ReceptionDashboardPage() {
     }
     const q = aptSearchQuery.toLowerCase().trim()
     if (!q) return list
-    return list.filter(a =>
-      ((a.patientName || a.patient_name) && (a.patientName || a.patient_name)!.toLowerCase().includes(q)) ||
-      ((a.doctor || a.doctor_name) && (a.doctor || a.doctor_name)!.toLowerCase().includes(q)) ||
-      ((a.appointment_type || a.type) && (a.appointment_type || a.type)!.toLowerCase().includes(q)) ||
-      ((a.status) && a.status.toLowerCase().includes(q))
-    )
+    const qNumeric = q.replace(/^#|^apt-?/i, '').replace(/^0+/, '')
+    return list.filter(a => {
+      const bookingId = ((a as any).booking_id || `APT-${String(a.id).padStart(5, '0')}`).toLowerCase()
+      const idStr = String(a.id || '')
+      return (
+        bookingId.includes(q) ||
+        `#${idStr}`.includes(q) ||
+        (qNumeric && idStr === qNumeric) ||
+        Boolean((a as any).transaction_id && String((a as any).transaction_id).toLowerCase().includes(q)) ||
+        Boolean((a.patientName || a.patient_name) && (a.patientName || a.patient_name)!.toLowerCase().includes(q)) ||
+        Boolean(a.patient_id && String(a.patient_id).toLowerCase().includes(q)) ||
+        Boolean((a.doctor || a.doctor_name) && (a.doctor || a.doctor_name)!.toLowerCase().includes(q)) ||
+        Boolean((a.appointment_type || a.type) && (a.appointment_type || a.type)!.toLowerCase().includes(q)) ||
+        Boolean(a.notes && String(a.notes).toLowerCase().includes(q)) ||
+        Boolean(a.status && a.status.toLowerCase().includes(q))
+      )
+    })
   }, [appointments, aptSearchQuery, aptStatusFilter])
 
   const aptTotalPages = Math.ceil(filteredAppointments.length / aptPageSize) || 1
@@ -3765,7 +3799,7 @@ export default function ReceptionDashboardPage() {
         age: patientForm.age !== '' ? parseInt(patientForm.age, 10) : null,
         age_unit: patientForm.ageUnit || 'Years',
         phone: patientForm.phone && patientForm.phone.trim() !== '' ? patientForm.phone.trim() : null,
-        address: patientForm.address || 'Mogadishu',
+        address: patientForm.address || 'Abudwak',
         patientType: patientForm.patientType,
         recordVitals: patientForm.recordVitals,
         vitals: patientForm.vitals,
@@ -3796,6 +3830,9 @@ export default function ReceptionDashboardPage() {
           const newPayment = await receptionService.createPayment({
             patient_name: normalizedPat.name,
             patient_id: String(normalizedPat.patientId || normalizedPat.id),
+            department: 'Registration',
+            service_type: 'Registration',
+            related_id: `REG-${String(normalizedPat.patientId || normalizedPat.id)}`,
             invoice_no: invNo,
             services_summary: `Patient Registration & Master File Card (${normalizedPat.patientType || 'OPD'})`,
             amount: Number(patientForm.regFeeAmount),
@@ -4462,7 +4499,7 @@ export default function ReceptionDashboardPage() {
         (apt.notes || '').includes('[Online Website Booking]')
       const isAlreadyPaid = (apt.payment_status || '').toLowerCase() === 'paid'
 
-      if (isOnlineBooking || !isAlreadyPaid) {
+      if (!isAlreadyPaid) {
         const modalPatient: PatientType = matchedPatient || ({
           id: realId,
           patient_id: realPatientId,
@@ -4527,8 +4564,8 @@ export default function ReceptionDashboardPage() {
     }
   }
 
-  // Handle Appointment Cancellation (Refund vs No Refund)
-  const handleConfirmCancelAppointment = async (withRefund: boolean) => {
+  // Handle Appointment Cancellation (Refund vs No Refund vs Patient Missed Time / No Show)
+  const handleConfirmCancelAppointment = async (withRefund: boolean, isNoShow = false) => {
     if (!cancellingAppointment) return
     if (withRefund) {
       const refundRes = validateAmount(cancelRefundAmount, 'Refund amount', 0.01)
@@ -4542,15 +4579,17 @@ export default function ReceptionDashboardPage() {
       const aptId = cancellingAppointment.id
       const patName = cancellingAppointment.patientName || cancellingAppointment.patient_name || 'Patient'
       const patId = String(cancellingAppointment.patient_id || cancellingAppointment.patientId || '')
-      const newStatus = withRefund ? 'Cancelled (Refunded)' : 'Cancelled'
+      const newStatus = isNoShow ? 'No Show' : (withRefund ? 'Cancelled (Refunded)' : 'Cancelled')
       const refundVal = Number(cancelRefundAmount) || 5
 
-      // 1. Update appointment status in database
+      // 1. Update appointment status in database (frees up the time slot immediately for new bookings)
       await receptionService.updateAppointment(aptId, {
         status: newStatus,
-        notes: withRefund
-          ? `Cancelled with $${refundVal} registration fee refund on ${new Date().toLocaleDateString()}`
-          : `Cancelled without refund on ${new Date().toLocaleDateString()}`
+        notes: isNoShow
+          ? `Cancelled (No Show — Patient missed appointment time) on ${new Date().toLocaleDateString()}`
+          : withRefund
+            ? `Cancelled with $${refundVal} registration fee refund on ${new Date().toLocaleDateString()}`
+            : `Cancelled without refund on ${new Date().toLocaleDateString()}`
       })
 
       // 2. If withRefund, subtract registration fee from payment balance by recording a refund transaction
@@ -4897,6 +4936,9 @@ export default function ReceptionDashboardPage() {
           const newPayment = await receptionService.createPayment({
             patient_name: editingPatient.name,
             patient_id: String(editingPatient.patientId || editingPatient.patient_id || editingPatient.id),
+            department: 'Registration',
+            service_type: 'Registration',
+            related_id: `REG-EDIT-${String(editingPatient.patientId || editingPatient.patient_id || editingPatient.id)}-${Date.now().toString().slice(-4)}`,
             invoice_no: invNo,
             services_summary: `Patient File Registration / Card Update (${editingPatient.patientType || 'OPD'})`,
             amount: Number(editingPatient.regFeeAmount),
@@ -6040,7 +6082,7 @@ export default function ReceptionDashboardPage() {
                         className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
                       >
                         <User className="w-4 h-4 text-[#061B3A] group-hover:text-[#F50078] shrink-0 transition-colors" />
-                        <span>Change Profile</span>
+                        <span>Edit Profile</span>
                       </button>
                       <button
                         type="button"
@@ -6443,7 +6485,7 @@ export default function ReceptionDashboardPage() {
                                 </td>
                                 <td className="py-3 px-4">
                                   <div className="font-bold text-slate-900 text-xs sm:text-sm line-clamp-2 leading-tight">{p.name || p.full_name}</div>
-                                  <div className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 truncate max-w-[150px] sm:max-w-none">{p.address || 'Mogadishu'}</div>
+                                  <div className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5 truncate max-w-[150px] sm:max-w-none">{p.address || 'Abudwak'}</div>
                                 </td>
                                 <td className="py-3 px-4 text-slate-700">
                                   <div className="font-semibold">{p.age_display || (p.age === 0 ? '< 1 Year' : p.age ? `${p.age} yrs` : 'N/A')}, {p.gender}</div>
@@ -6725,7 +6767,7 @@ export default function ReceptionDashboardPage() {
                           value={aptSearchQuery}
                           onChange={e => { setAptSearchQuery(e.target.value); setAptCurrentPage(1); }}
                           type="text"
-                          placeholder="Search patient, doctor..."
+                          placeholder="Search Booking ID (APT-00001), name, phone, doctor..."
                           className="w-full px-3.5 py-1.5 sm:py-2 pl-9 bg-slate-50 border border-slate-300 rounded-xl text-xs text-slate-900 placeholder-slate-400 focus:ring-2 focus:ring-[#1E88E5] focus:bg-white focus:outline-none box-border"
                         />
                         <svg className="w-4 h-4 text-slate-400 absolute left-3 top-2 sm:top-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -6749,7 +6791,7 @@ export default function ReceptionDashboardPage() {
 
                       {paginatedAppointments.map((apt) => {
                         const isArrived = apt.status === 'Arrived' || apt.status === 'Completed'
-                        const isCancelled = (apt.status || '').toLowerCase().includes('cancel')
+                        const isCancelled = (apt.status || '').toLowerCase().includes('cancel') || (apt.status || '').toLowerCase() === 'no show'
                         const docName = (apt.doctor || apt.doctor_name || 'Attending Doctor').replace(/^(👨‍⚕️|👩‍⚕️)\s*/, '')
 
                         return (
@@ -6757,10 +6799,10 @@ export default function ReceptionDashboardPage() {
                             key={apt.id}
                             className="flex items-center justify-between gap-1 px-2.5 py-2.5 bg-white hover:bg-slate-50/80 transition-colors"
                           >
-                            {/* 1. APT ID */}
-                            <div className="w-10 sm:w-12 shrink-0">
+                            {/* 1. Booking ID */}
+                            <div className="w-20 sm:w-24 shrink-0">
                               <span className="px-1.5 py-0.5 rounded bg-[#1E88E5]/10 border border-[#1E88E5]/20 font-mono font-bold text-[#1E88E5] text-[10px] sm:text-[11px] inline-block truncate max-w-full">
-                                #{apt.id}
+                                {(apt as any).booking_id || `APT-${String(apt.id).padStart(5, '0')}`}
                               </span>
                             </div>
 
@@ -6828,14 +6870,27 @@ export default function ReceptionDashboardPage() {
                                   <span>Cancel</span>
                                 </span>
                               ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCheckInAppointment(apt)}
-                                  className="px-2 py-1 rounded-lg bg-[#1E88E5] hover:bg-[#1565C0] text-white font-extrabold text-[10px] sm:text-[11px] transition-all inline-flex items-center justify-center cursor-pointer whitespace-nowrap shadow-xs"
-                                  title="Check-in patient to waiting queue"
-                                >
-                                  <span>Check-In</span>
-                                </button>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCheckInAppointment(apt)}
+                                    className="px-2 py-1 rounded-lg bg-[#1E88E5] hover:bg-[#1565C0] text-white font-extrabold text-[10px] sm:text-[11px] transition-all inline-flex items-center justify-center cursor-pointer whitespace-nowrap shadow-xs"
+                                    title="Check-in patient to waiting queue"
+                                  >
+                                    <span>Check-In</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setCancelRefundAmount(String(apt.fee && Number(apt.fee) > 0 ? Number(apt.fee) : 5))
+                                      setCancellingAppointment(apt)
+                                    }}
+                                    className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold text-[10px] sm:text-[11px] transition-all inline-flex items-center justify-center cursor-pointer whitespace-nowrap shadow-xs"
+                                    title="Cancel appointment (e.g. patient missed time / No Show)"
+                                  >
+                                    <span>Cancel</span>
+                                  </button>
+                                </div>
                               )}
                             </div>
                           </div>
@@ -6854,7 +6909,7 @@ export default function ReceptionDashboardPage() {
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase text-[10px] sm:text-[11px] tracking-wider">
                           <tr>
-                            <th className="py-3 px-4 w-20">Apt ID</th>
+                            <th className="py-3 px-4 w-28">Booking ID</th>
                             <th className="py-3 px-4 min-w-[140px]">Patient Name</th>
                             <th className="py-3 px-4 min-w-[170px]">Assigned Doctor</th>
                             <th className="py-3 px-4 whitespace-nowrap">Date &amp; Time</th>
@@ -6868,7 +6923,14 @@ export default function ReceptionDashboardPage() {
                           {paginatedAppointments.map((apt) => (
                             <tr key={apt.id} className="hover:bg-slate-50/80 transition-colors">
                               <td className="py-3 px-4 font-mono font-bold text-[#1E88E5] whitespace-nowrap text-xs">
-                                #{apt.id}
+                                <span className="px-2 py-0.5 rounded-lg bg-[#1E88E5]/10 border border-[#1E88E5]/20 inline-block">
+                                  {(apt as any).booking_id || `APT-${String(apt.id).padStart(5, '0')}`}
+                                </span>
+                                {((apt.type || apt.appointment_type || '').toLowerCase().includes('online') || (apt.notes || '').includes('[Online Website Booking]')) && (
+                                  <span className="block mt-1 text-[9.5px] font-sans font-extrabold text-[#F50078]">
+                                    ● Online Booking
+                                  </span>
+                                )}
                               </td>
                               <td className="py-3 px-4">
                                 <div className="font-bold text-slate-900 text-xs sm:text-sm leading-snug">{apt.patientName || apt.patient_name}</div>
@@ -6958,24 +7020,33 @@ export default function ReceptionDashboardPage() {
                                 )}
                               </td>
                               <td className="py-3.5 px-4 whitespace-nowrap">
-                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1.5 ${apt.status === 'Arrived' || apt.status === 'Completed'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : (apt.status || '').toLowerCase().includes('cancel')
-                                      ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                      : 'bg-[#FFA000]/10 text-[#E65100] border border-[#FFA000]/20'
-                                  }`}>
-                                  <span className={`w-1.5 h-1.5 rounded-full ${apt.status === 'Arrived' || apt.status === 'Completed'
-                                      ? 'bg-emerald-500'
-                                      : (apt.status || '').toLowerCase().includes('cancel')
-                                        ? 'bg-rose-500'
-                                        : 'bg-[#FFA000]'
-                                    }`}></span>
-                                  {apt.status === 'Arrived' || apt.status === 'Completed'
-                                    ? 'Arrived'
-                                    : (apt.status || '').toLowerCase().includes('cancel')
-                                      ? (apt.status.includes('Refund') ? 'Cancelled (Refunded)' : 'Cancelled')
-                                      : 'Waiting'}
-                                </span>
+                                <div className="flex flex-col gap-1 items-start">
+                                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold inline-flex items-center gap-1.5 ${apt.status === 'Arrived' || apt.status === 'Completed'
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : ((apt.status || '').toLowerCase().includes('cancel') || (apt.status || '').toLowerCase() === 'no show')
+                                        ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                                        : 'bg-[#FFA000]/10 text-[#E65100] border border-[#FFA000]/20'
+                                    }`}>
+                                    <span className={`w-1.5 h-1.5 rounded-full ${apt.status === 'Arrived' || apt.status === 'Completed'
+                                        ? 'bg-emerald-500'
+                                        : ((apt.status || '').toLowerCase().includes('cancel') || (apt.status || '').toLowerCase() === 'no show')
+                                          ? 'bg-rose-500'
+                                          : 'bg-[#FFA000]'
+                                      }`}></span>
+                                    {apt.status === 'Arrived' || apt.status === 'Completed'
+                                      ? 'Arrived'
+                                      : (apt.status || '').toLowerCase() === 'no show'
+                                        ? 'No Show (Missed)'
+                                        : (apt.status || '').toLowerCase().includes('cancel')
+                                          ? (apt.status.includes('Refund') ? 'Cancelled (Refunded)' : 'Cancelled')
+                                          : 'Waiting'}
+                                  </span>
+                                  {(apt as any).is_missed && (
+                                    <span className="px-2 py-0.5 rounded-md bg-rose-100 text-rose-800 border border-rose-300 text-[9.5px] font-black">
+                                      ⏰ Missed Time
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-3 px-4 text-center whitespace-nowrap">
                                 <div className="flex items-center justify-center gap-1.5">
@@ -6994,22 +7065,35 @@ export default function ReceptionDashboardPage() {
                                       </svg>
                                       <span>Checked In</span>
                                     </span>
-                                  ) : (apt.status || '').toLowerCase().includes('cancel') ? (
+                                  ) : ((apt.status || '').toLowerCase().includes('cancel') || (apt.status || '').toLowerCase() === 'no show') ? (
                                     <span className="px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-500 font-bold text-[11px] border border-slate-200 inline-flex items-center gap-1">
                                       <svg className="w-3 h-3 text-slate-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12" />
                                       </svg>
-                                      <span>Cancelled</span>
+                                      <span>{(apt.status || '').toLowerCase() === 'no show' ? 'No Show' : 'Cancelled'}</span>
                                     </span>
                                   ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => handleCheckInAppointment(apt)}
-                                      className="px-3 py-1.5 rounded-xl bg-[#1E88E5]/10 hover:bg-[#1E88E5]/20 text-[#1E88E5] font-extrabold text-[11px] border border-[#1E88E5]/30 transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-xs"
-                                      title="Check-in patient to waiting queue"
-                                    >
-                                      <span>Check-In</span>
-                                    </button>
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleCheckInAppointment(apt)}
+                                        className="px-3 py-1.5 rounded-xl bg-[#1E88E5]/10 hover:bg-[#1E88E5]/20 text-[#1E88E5] font-extrabold text-[11px] border border-[#1E88E5]/30 transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-xs"
+                                        title="Check-in patient to waiting queue"
+                                      >
+                                        <span>Check-In</span>
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCancelRefundAmount(String(apt.fee && Number(apt.fee) > 0 ? Number(apt.fee) : 5))
+                                          setCancellingAppointment(apt)
+                                        }}
+                                        className="px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-[11px] border border-rose-200 transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap shadow-xs"
+                                        title="Cancel appointment if patient missed time or did not arrive"
+                                      >
+                                        <span>✕ Cancel</span>
+                                      </button>
+                                    </>
                                   )}
                                 </div>
                               </td>
@@ -10546,7 +10630,7 @@ export default function ReceptionDashboardPage() {
                     </div>
                     <div className="bg-white p-2.5 rounded-xl border border-slate-200">
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Residential Address</span>
-                      <span className="font-semibold text-slate-800 truncate block">{duplicateDetectedPatient.address || 'Mogadishu'}</span>
+                      <span className="font-semibold text-slate-800 truncate block">{duplicateDetectedPatient.address || 'Abudwak'}</span>
                     </div>
                     <div className="bg-white p-2.5 rounded-xl border border-slate-200">
                       <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Assigned Doctor</span>
@@ -13040,7 +13124,7 @@ export default function ReceptionDashboardPage() {
                       <span>Address / City</span>
                     </div>
                     <div className="font-bold text-slate-800 text-xs sm:text-sm truncate">
-                      {selectedPatientForView.address || 'Mogadishu'}
+                      {selectedPatientForView.address || 'Abudwak'}
                     </div>
                   </div>
                 </div>
@@ -13573,19 +13657,20 @@ export default function ReceptionDashboardPage() {
                                       placeholder="Optional Notes"
                                       className="flex-1 sm:w-44 md:w-52 lg:w-60 px-3 py-1.5 sm:py-2 rounded-xl bg-gradient-to-r from-slate-50 via-rose-50/20 to-slate-50 border border-slate-300 text-xs text-slate-700 focus:from-white focus:to-white focus:border-rose-400 focus:ring-2 focus:ring-rose-500/10 focus:outline-none transition-all placeholder:text-slate-400 font-medium"
                                     />
-                                    <div className="flex items-center justify-center gap-1.5 w-24 sm:w-28 shrink-0 bg-purple-50/80 border border-purple-300/90 rounded-xl px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-2xs">
+                                    <div
+                                      title="Fixed Hospital Laboratory Price (Qiimaha Shaybaarka waa go'an yahay)"
+                                      className="flex items-center justify-center gap-1 w-28 sm:w-32 shrink-0 bg-purple-100/80 border border-purple-300 rounded-xl px-2 sm:px-2.5 py-1 sm:py-1.5 shadow-2xs cursor-not-allowed"
+                                    >
                                       <DollarSign className="w-3.5 h-3.5 text-purple-700 shrink-0" />
                                       <input
-                                        type="number"
-                                        inputMode="decimal"
-                                        step="0.5"
-                                        min="0"
-                                        value={row.price}
-                                        onKeyDown={blockNonDecimalKeyDown}
-                                        onChange={(e) => handleUpdateUnifiedRow('Laboratory', row.id, 'price', sanitizeDecimalInput(e.target.value))}
-                                        placeholder="0.00"
-                                        className="w-full bg-transparent text-xs font-black text-purple-950 focus:outline-none text-center font-mono [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                        type="text"
+                                        readOnly
+                                        value={Number(row.price || 0).toFixed(2)}
+                                        className="w-12 bg-transparent text-xs font-black text-purple-950 focus:outline-none text-center font-mono cursor-not-allowed select-none"
                                       />
+                                      <span className="px-1.5 py-0.5 rounded bg-purple-700 text-white text-[9px] font-black uppercase tracking-wider shrink-0">
+                                        Fixed
+                                      </span>
                                     </div>
                                   </div>
                                 </div>
@@ -14316,7 +14401,34 @@ export default function ReceptionDashboardPage() {
                   Please select how you would like to handle this cancellation:
                 </div>
 
-                {/* Option 1: Cancel with Refund */}
+                {/* Option 0: Patient Missed Appointment Time (No Show) */}
+                <div className="border-2 border-rose-200 hover:border-rose-400 rounded-2xl p-4 bg-rose-50/50 transition-all space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xl">⏰</span>
+                      <div>
+                        <h4 className="font-extrabold text-rose-950 text-sm">Patient Missed Time (No Show / Waqtigii waa la waayay)</h4>
+                        <p className="text-[11px] text-rose-800/80 font-medium mt-0.5">
+                          Cancel this appointment because the patient did not arrive on time. This immediately <strong>frees the doctor&apos;s time slot</strong> for other patients.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-end pt-2 border-t border-rose-200/70">
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmCancelAppointment(false, true)}
+                      disabled={isCancellingApt}
+                      className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-extrabold text-xs shadow-md shadow-rose-600/20 transition-all cursor-pointer flex items-center gap-1.5"
+                    >
+                      <span>⏰</span>
+                      <span>{isCancellingApt ? 'Processing...' : 'Cancel — Missed Time (No Show)'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Option 1: Cancel with Refund (only when appointment fee was paid) */}
+                {(Number(cancellingAppointment.fee || 0) > 0 && cancellingAppointment.payment_status === 'Paid') && (
                 <div className="border-2 border-emerald-200 hover:border-emerald-400 rounded-2xl p-4 bg-emerald-50/40 transition-all space-y-3">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -14356,6 +14468,7 @@ export default function ReceptionDashboardPage() {
                     </button>
                   </div>
                 </div>
+                )}
 
                 {/* Option 2: Cancel without Refund */}
                 <div className="border-2 border-slate-200 hover:border-slate-300 rounded-2xl p-4 bg-slate-50/60 transition-all space-y-3">

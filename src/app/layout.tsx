@@ -5,6 +5,7 @@ import { CallProvider } from '@/context/CallContext'
 import GlobalCallOverlay from '@/components/calling/GlobalCallOverlay'
 import { ModalProvider } from '@/components/ui/ModalProvider'
 import UITextProtectionProvider from '@/components/ui/UITextProtectionProvider'
+import GlobalLanguageProvider from '@/components/ui/GlobalLanguageProvider'
 
 export const viewport: Viewport = {
   width: 'device-width',
@@ -46,14 +47,16 @@ export default function RootLayout({
       </head>
       <body className="font-sans antialiased min-h-screen bg-[#F8FAFC] ui-text-protected" suppressHydrationWarning>
         <UITextProtectionProvider>
-          <AuthProvider>
-            <CallProvider>
-              <ModalProvider>
-                {children}
-                <GlobalCallOverlay />
-              </ModalProvider>
-            </CallProvider>
-          </AuthProvider>
+          <GlobalLanguageProvider>
+            <AuthProvider>
+              <CallProvider>
+                <ModalProvider>
+                  {children}
+                  <GlobalCallOverlay />
+                </ModalProvider>
+              </CallProvider>
+            </AuthProvider>
+          </GlobalLanguageProvider>
         </UITextProtectionProvider>
       </body>
     </html>

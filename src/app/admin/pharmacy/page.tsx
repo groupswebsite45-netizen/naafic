@@ -13,7 +13,7 @@ import { validatePatientName, validateEmail, validatePhone, blockNumberKeyDown, 
 import { useAdminSidebar } from '@/lib/adminSidebarContext'
 import { adminCache } from '@/lib/adminCache'
 import { useRealtimeSync, HMS_EVENTS } from '@/lib/realtimeSync'
-import { Pill, Lock, Eye, X, MapPin, Clock, Phone, Mail, AlertTriangle, Check } from 'lucide-react'
+import { Pill, Lock, Eye, X, MapPin, Clock, Phone, Mail, AlertTriangle, Check, CreditCard, DollarSign, RefreshCw, TrendingUp } from 'lucide-react'
 
 export interface PharmacistItem {
   id: number
@@ -29,6 +29,8 @@ export interface PharmacistItem {
   dispensed_today: number
   total_dispensed: number
   batches_handled: number
+  revenue_collected?: number
+  transactions_count?: number
   joined_date: string
   department?: string
   avatar_url?: string
@@ -45,7 +47,7 @@ export default function AdminPharmacyManagementPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
-  const [activeTab, setActiveTab] = useState<'inventory' | 'batches' | 'dispensing' | 'pharmacists' | 'reports'>('inventory')
+  const [activeTab, setActiveTab] = useState<'payments' | 'prescriptions' | 'pharmacists'>('payments')
 
   const [pharmacists, setPharmacists] = useState<PharmacistItem[]>([])
   const [prescriptions, setPrescriptions] = useState<any[]>([])
@@ -53,6 +55,11 @@ export default function AdminPharmacyManagementPage() {
   const [batches, setBatches] = useState<any[]>([])
   const [alerts, setAlerts] = useState<any[]>([])
   const [dispensingRecords, setDispensingRecords] = useState<any[]>([])
+  const [pharmacyPayments, setPharmacyPayments] = useState<any[]>([])
+  const [pharmacyDebtSummary, setPharmacyDebtSummary] = useState<{ total_outstanding: number; active_debtors: number }>({
+    total_outstanding: 0,
+    active_debtors: 0
+  })
 
   // Search & Filter State
   const [searchQuery, setSearchQuery] = useState('')
@@ -111,6 +118,8 @@ export default function AdminPharmacyManagementPage() {
         setBatches(cached.batchList || [])
         setAlerts(cached.alertList || [])
         setDispensingRecords(cached.dispList || [])
+        setPharmacyPayments(cached.pharmPayList || [])
+        if (cached.debtSummary) setPharmacyDebtSummary(cached.debtSummary)
         setPharmacists(cached.liveStaff || [])
         setLoading(false)
       } else {
@@ -118,13 +127,17 @@ export default function AdminPharmacyManagementPage() {
       }
     }
     try {
-      const [rxRes, medRes, batchRes, altRes, repRes, usersRes] = await Promise.allSettled([
+      const tok = typeof window !== 'undefined' ? getTabToken() : null
+      const authHeaders: Record<string, string> = tok ? { Authorization: `Bearer ${tok}` } : {}
+      const [rxRes, medRes, batchRes, altRes, repRes, usersRes, payRes, debtRes] = await Promise.allSettled([
         pharmacyService.getPrescriptions(),
         pharmacyService.getMedicines(),
         pharmacyService.getBatches(),
         pharmacyService.getExpiryAlerts(),
         pharmacyService.getDispensingReports(),
-        userService.getUsers()
+        userService.getUsers(),
+        fetch('/api/v1/pharmacy/payments', { headers: authHeaders }).then(r => r.json()),
+        fetch('/api/v1/pharmacy/debts', { headers: authHeaders }).then(r => r.json())
       ])
 
       const rxList = rxRes.status === 'fulfilled' && Array.isArray(rxRes.value) ? rxRes.value : []
@@ -133,38 +146,63 @@ export default function AdminPharmacyManagementPage() {
       const alertList = altRes.status === 'fulfilled' && Array.isArray(altRes.value) ? altRes.value : []
       const dispList = repRes.status === 'fulfilled' && repRes.value?.records ? repRes.value.records : []
       const rawUsers = usersRes.status === 'fulfilled' && Array.isArray(usersRes.value) ? usersRes.value : []
+      const pharmPayList = payRes.status === 'fulfilled' && Array.isArray(payRes.value?.payments) ? payRes.value.payments : []
+      const debtSummary = debtRes.status === 'fulfilled' && debtRes.value?.summary
+        ? {
+            total_outstanding: Number(debtRes.value.summary.total_outstanding || 0),
+            active_debtors: Number(debtRes.value.summary.active_debtors || 0)
+          }
+        : { total_outstanding: 0, active_debtors: 0 }
 
       setPrescriptions(rxList)
       setMedicines(medList)
       setBatches(batchList)
       setAlerts(alertList)
       setDispensingRecords(dispList)
+      setPharmacyPayments(pharmPayList)
+      setPharmacyDebtSummary(debtSummary)
 
+      const todayIso = new Date().toISOString().split('T')[0]
       const pharmUsers = rawUsers.filter((u: any) => {
         const r = (u.role || '').toLowerCase()
         return r.includes('pharmacist') || r.includes('pharmacy')
       })
 
-      const liveStaff: PharmacistItem[] = pharmUsers.map((u: any, i: number) => ({
-        id: u.id,
-        staff_id: `PHARM-${String(u.id).padStart(3, '0')}`,
-        name: u.full_name || u.name || 'Pharmacist',
-        email: u.email,
-        phone: u.phone || '+252 61 555 0500',
-        license_no: `RPh-SO-${8900 + i}`,
-        qualifications: 'B.Pharm, PharmD',
-        counter_station: `Dispensing Window ${i + 1}`,
-        shift: i % 2 === 0 ? 'Morning Shift (07:00 AM - 03:00 PM)' : 'Evening Shift (03:00 PM - 11:00 PM)',
-        status: u.status === 'Inactive' ? 'Inactive' : (u.status === 'Locked' ? 'On Leave' : 'Active'),
-        dispensed_today: 0,
-        total_dispensed: 0,
-        batches_handled: 0,
-        accuracy_rate: '100%',
-        joined_date: u.created_at ? new Date(u.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Aug 2026',
-        bio: 'Clinical Pharmacist',
-        emergency_contact: u.phone || '+252 61 555 0000',
-        avatar_url: u.avatar_url || undefined
-      }))
+      const liveStaff: PharmacistItem[] = pharmUsers.map((u: any, i: number) => {
+        const staffName = (u.full_name || u.name || 'Pharmacist').trim()
+        const staffLower = staffName.toLowerCase()
+        const staffDisp = dispList.filter((d: any) => String(d.pharmacist_name || '').toLowerCase().trim() === staffLower)
+        const staffDispToday = staffDisp.filter((d: any) => d.dispensed_at && String(d.dispensed_at).startsWith(todayIso))
+        const staffPays = pharmPayList.filter((p: any) => {
+          const st = String(p.status || '').toLowerCase()
+          const svc = String(p.service_type || '').toUpperCase()
+          if (svc === 'PHARMACY_DEBT' || !['paid', 'completed', 'partial', 'partially paid'].includes(st)) return false
+          return String(p.cashier || p.pharmacist || p.approved_by || '').toLowerCase().trim() === staffLower
+        })
+        const staffRevenue = Number(staffPays.reduce((s: number, p: any) => s + Number(p.amount || 0), 0).toFixed(2))
+        return {
+          id: u.id,
+          staff_id: `PHARM-${String(u.id).padStart(3, '0')}`,
+          name: staffName,
+          email: u.email,
+          phone: u.phone || '+252 61 555 0500',
+          license_no: `RPh-SO-${8900 + i}`,
+          qualifications: 'B.Pharm, PharmD',
+          counter_station: `Dispensing Window ${i + 1}`,
+          shift: i % 2 === 0 ? 'Morning Shift (07:00 AM - 03:00 PM)' : 'Evening Shift (03:00 PM - 11:00 PM)',
+          status: u.status === 'Inactive' ? 'Inactive' : (u.status === 'Locked' ? 'On Leave' : 'Active'),
+          dispensed_today: staffDispToday.length,
+          total_dispensed: staffDisp.length,
+          batches_handled: batchList.length,
+          revenue_collected: staffRevenue,
+          transactions_count: staffPays.length,
+          accuracy_rate: '100%',
+          joined_date: u.created_at ? new Date(u.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '2026',
+          bio: 'Clinical Pharmacist',
+          emergency_contact: u.phone || '+252 61 555 0000',
+          avatar_url: u.avatar_url || undefined
+        }
+      })
 
       setPharmacists(liveStaff)
       adminCache.set('admin_pharmacy_overview', {
@@ -173,6 +211,8 @@ export default function AdminPharmacyManagementPage() {
         batchList,
         alertList,
         dispList,
+        pharmPayList,
+        debtSummary,
         liveStaff
       })
     } catch (err) {
@@ -215,10 +255,67 @@ export default function AdminPharmacyManagementPage() {
     const ds = (p.dispense_status || '').toUpperCase()
     return s === 'DISPENSED' || s === 'COMPLETED' || s === 'MEDICATION COMPLETED' || ds === 'COMPLETED' || ds === 'FULLY DISPENSED'
   }
-  const isRxReady = (p: any) => {
-    const isPaidOrStamped = (p.payment_status || '').toUpperCase() === 'PAID' || Boolean(p.reception_stamped) || Boolean(p.reception_verified)
-    return !isRxCompleted(p) && isPaidOrStamped
+  const isRxExternal = (p: any) => {
+    const ps = String(p.payment_status || '').toUpperCase()
+    const ds = String(p.dispense_status || '').toUpperCase()
+    const st = String(p.status || '').toUpperCase()
+    return ps.includes('EXTERNAL') || ds === 'EXTERNAL_PHARMACY' || st.includes('EXTERNAL')
   }
+  const isRxReady = (p: any) => {
+    if (isRxCompleted(p) || isRxExternal(p)) return false
+    return (p.payment_status || '').toUpperCase() === 'PAID'
+  }
+
+  // Real-Time Pharmacy Financial Metrics (100% Database-Backed)
+  const collectedPharmacyPayments = useMemo(() => {
+    return pharmacyPayments.filter(p => {
+      const st = String(p.status || '').toLowerCase()
+      const svc = String(p.service_type || '').toUpperCase()
+      if (svc === 'PHARMACY_DEBT') return false
+      return ['paid', 'completed', 'partial', 'partially paid'].includes(st) && Number(p.amount || 0) > 0
+    })
+  }, [pharmacyPayments])
+
+  const totalPharmacyRevenue = useMemo(
+    () => Number(collectedPharmacyPayments.reduce((sum, p) => sum + Number(p.amount || 0), 0).toFixed(2)),
+    [collectedPharmacyPayments]
+  )
+
+  const todayPharmacyRevenue = useMemo(() => {
+    const todayIso = new Date().toISOString().split('T')[0]
+    return Number(
+      collectedPharmacyPayments
+        .filter(p => (p.payment_date && String(p.payment_date).startsWith(todayIso)) || (p.created_at && String(p.created_at).startsWith(todayIso)))
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+        .toFixed(2)
+    )
+  }, [collectedPharmacyPayments])
+
+  const prescriptionRevenue = useMemo(
+    () => Number(collectedPharmacyPayments.filter(p => String(p.service_type || '').toUpperCase() === 'PRESCRIPTION_BILLING').reduce((sum, p) => sum + Number(p.amount || 0), 0).toFixed(2)),
+    [collectedPharmacyPayments]
+  )
+
+  const otcSalesRevenue = useMemo(
+    () => Number(collectedPharmacyPayments.filter(p => ['POS_SALE', 'OTC_SALE'].includes(String(p.service_type || '').toUpperCase())).reduce((sum, p) => sum + Number(p.amount || 0), 0).toFixed(2)),
+    [collectedPharmacyPayments]
+  )
+
+  const unpaidPrescriptionTotal = useMemo(() => {
+    return Number(
+      prescriptions
+        .filter(rx => !isRxExternal(rx) && String(rx.status || '').toUpperCase() !== 'CANCELLED')
+        .reduce((sum, rx) => {
+          const tot = Number(rx.total_amount || 0)
+          const pd = Number(rx.paid_amount || 0)
+          const rem = String(rx.payment_status || '').toUpperCase() === 'PAID' && pd >= tot - 0.01 ? 0 : Math.max(0, tot - pd)
+          return sum + rem
+        }, 0)
+        .toFixed(2)
+    )
+  }, [prescriptions])
+
+  const totalPharmacyOutstanding = Number((Number(pharmacyDebtSummary.total_outstanding || 0) + unpaidPrescriptionTotal).toFixed(2))
 
   const totalStaff = pharmacists.length
   const activeStaffOnDuty = pharmacists.filter(p => p.status === 'Active').length
@@ -574,6 +671,220 @@ export default function AdminPharmacyManagementPage() {
 
           </section>
 
+          {/* LIVE PHARMACY FINANCIAL SUMMARY (100% DATABASE-BACKED) */}
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="bg-gradient-to-br from-[#064E3B] via-[#065F46] to-[#047857] rounded-2xl p-4 sm:p-5 text-white shadow-lg border border-emerald-400/30">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-black uppercase tracking-wider text-emerald-200">Total Pharmacy Revenue</span>
+                <DollarSign className="w-5 h-5 text-emerald-300" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-black font-mono mt-2">${totalPharmacyRevenue.toFixed(2)}</div>
+              <div className="text-[11px] text-emerald-100/90 font-semibold mt-1">{collectedPharmacyPayments.length} Paid Transactions</div>
+            </div>
+
+            <div className="bg-gradient-to-br from-[#0B3B60] via-[#0D4B7A] to-[#0369A1] rounded-2xl p-4 sm:p-5 text-white shadow-lg border border-sky-400/30">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-black uppercase tracking-wider text-sky-200">Today&apos;s Pharmacy Revenue</span>
+                <TrendingUp className="w-5 h-5 text-sky-300" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-black font-mono mt-2">${todayPharmacyRevenue.toFixed(2)}</div>
+              <div className="text-[11px] text-sky-100/90 font-semibold mt-1">Collected directly at Pharmacy</div>
+            </div>
+
+            <div className="bg-gradient-to-br from-[#1E1B4B] via-[#312E81] to-[#4338CA] rounded-2xl p-4 sm:p-5 text-white shadow-lg border border-indigo-400/30">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-black uppercase tracking-wider text-indigo-200">Rx vs OTC / POS Split</span>
+                <CreditCard className="w-5 h-5 text-indigo-300" />
+              </div>
+              <div className="text-lg sm:text-xl font-black font-mono mt-2">
+                Rx: ${prescriptionRevenue.toFixed(2)} &bull; OTC: ${otcSalesRevenue.toFixed(2)}
+              </div>
+              <div className="text-[11px] text-indigo-100/90 font-semibold mt-1">Live departmental breakdown</div>
+            </div>
+
+            <div className="bg-gradient-to-br from-[#7F1D1D] via-[#991B1B] to-[#B91C1C] rounded-2xl p-4 sm:p-5 text-white shadow-lg border border-rose-400/30">
+              <div className="flex items-center justify-between">
+                <span className="text-[10.5px] font-black uppercase tracking-wider text-rose-200">Unpaid Rx &amp; Pharmacy Debt</span>
+                <AlertTriangle className="w-5 h-5 text-rose-300" />
+              </div>
+              <div className="text-2xl sm:text-3xl font-black font-mono mt-2">${totalPharmacyOutstanding.toFixed(2)}</div>
+              <div className="text-[11px] text-rose-100/90 font-semibold mt-1">
+                Unpaid Rx: ${unpaidPrescriptionTotal.toFixed(2)} &bull; Credit Debt: ${Number(pharmacyDebtSummary.total_outstanding || 0).toFixed(2)}
+              </div>
+            </div>
+          </section>
+
+          {/* ADMIN PHARMACY WORKSPACE TABS */}
+          <section className="flex items-center justify-between flex-wrap gap-3 bg-white p-2 rounded-2xl border border-slate-200 shadow-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              {[
+                { id: 'payments', label: `Pharmacy Payments & Revenue (${collectedPharmacyPayments.length})` },
+                { id: 'prescriptions', label: `Prescriptions Billing (${prescriptions.length})` },
+                { id: 'pharmacists', label: `Pharmacists Staff (${pharmacists.length})` }
+              ].map(t => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setActiveTab(t.id as any)}
+                  className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
+                    activeTab === t.id
+                      ? 'bg-gradient-to-r from-[#0F1F4D] to-[#D90B6F] text-white shadow-sm'
+                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => loadData(true)}
+              disabled={isRefreshing}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
+              <span>Refresh Live Data</span>
+            </button>
+          </section>
+
+          {/* TAB 1: LIVE PHARMACY PAYMENTS & REVENUE LEDGER */}
+          {activeTab === 'payments' && (
+            <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Pharmacy Payments &amp; Cash Collections</h3>
+                  <p className="text-xs text-slate-500">All prescription payments, direct OTC/POS medicine sales, and pharmacy debt repayments collected by Pharmacy staff</p>
+                </div>
+                <span className="px-3 py-1 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-black font-mono">
+                  Total Collected: ${totalPharmacyRevenue.toFixed(2)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-700 border-collapse">
+                  <thead className="bg-slate-50 text-slate-500 uppercase font-extrabold text-[10px] border-b border-slate-200">
+                    <tr>
+                      <th className="py-3 px-4">Invoice #</th>
+                      <th className="py-3 px-4">Patient / Customer</th>
+                      <th className="py-3 px-4">Type / Source</th>
+                      <th className="py-3 px-4">Medications</th>
+                      <th className="py-3 px-4">Method</th>
+                      <th className="py-3 px-4">Collected By (Pharmacist)</th>
+                      <th className="py-3 px-4 text-right">Amount Paid</th>
+                      <th className="py-3 px-4 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {collectedPharmacyPayments.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-10 text-center text-slate-400 font-bold">
+                          No Pharmacy payments collected yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      collectedPharmacyPayments.map((p: any) => (
+                        <tr key={p.id} className="hover:bg-slate-50">
+                          <td className="py-3 px-4 font-mono font-bold text-[#0091EA]">{p.invoice_no || p.invoice}</td>
+                          <td className="py-3 px-4">
+                            <div className="font-bold text-slate-900">{p.patient_name || p.customer_name}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">{p.patient_id || p.customer_id}</div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <span className="px-2 py-0.5 rounded-md bg-sky-50 text-[#0091EA] border border-sky-200 text-[10px] font-black">
+                              {p.source || p.service_type}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 max-w-[240px] truncate font-medium text-slate-700" title={p.services_summary}>
+                            {p.services_summary || 'Pharmacy Medication'}
+                          </td>
+                          <td className="py-3 px-4 font-bold text-slate-700">{p.payment_method || 'Cash'}</td>
+                          <td className="py-3 px-4 font-bold text-indigo-700">{p.cashier || p.pharmacist || 'Pharmacy Staff'}</td>
+                          <td className="py-3 px-4 text-right font-mono font-black text-emerald-700">${Number(p.amount || 0).toFixed(2)}</td>
+                          <td className="py-3 px-4 text-right">
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              Paid
+                            </span>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* TAB 2: PRESCRIPTIONS BILLING & BALANCE MONITOR */}
+          {activeTab === 'prescriptions' && (
+            <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900">Prescriptions Payment &amp; Dispensing Audit</h3>
+                  <p className="text-xs text-slate-500">Live payment progress, remaining balances, and external pharmacy referrals</p>
+                </div>
+                <span className="px-3 py-1 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-xs font-black font-mono">
+                  Unpaid Rx Balance: ${unpaidPrescriptionTotal.toFixed(2)}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-slate-700 border-collapse">
+                  <thead className="bg-slate-50 text-slate-500 uppercase font-extrabold text-[10px] border-b border-slate-200">
+                    <tr>
+                      <th className="py-3 px-4">RX ID</th>
+                      <th className="py-3 px-4">Patient</th>
+                      <th className="py-3 px-4">Doctor</th>
+                      <th className="py-3 px-4">Medication</th>
+                      <th className="py-3 px-4 text-right">Total</th>
+                      <th className="py-3 px-4 text-right">Paid</th>
+                      <th className="py-3 px-4 text-right">Remaining</th>
+                      <th className="py-3 px-4 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {prescriptions.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="py-10 text-center text-slate-400 font-bold">
+                          No prescriptions recorded yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      prescriptions.map((rx: any) => {
+                        const ext = isRxExternal(rx)
+                        const tot = ext ? 0 : Number(rx.total_amount || 0)
+                        const pd = Number(rx.paid_amount || 0)
+                        const rem = ext ? 0 : Math.max(0, Number((tot - pd).toFixed(2)))
+                        return (
+                          <tr key={rx.id} className="hover:bg-slate-50">
+                            <td className="py-3 px-4 font-mono font-bold text-[#0091EA]">{rx.prescription_id || `RX-${rx.id}`}</td>
+                            <td className="py-3 px-4 font-bold text-slate-900">{rx.patient_name} <span className="text-[10px] text-slate-400 font-mono">({rx.patient_id})</span></td>
+                            <td className="py-3 px-4 font-semibold text-slate-700">{rx.doctor_name}</td>
+                            <td className="py-3 px-4 font-medium text-slate-800">{rx.medication}</td>
+                            <td className="py-3 px-4 text-right font-mono font-bold">${tot.toFixed(2)}</td>
+                            <td className="py-3 px-4 text-right font-mono font-black text-emerald-700">${pd.toFixed(2)}</td>
+                            <td className="py-3 px-4 text-right font-mono font-black text-rose-700">${rem.toFixed(2)}</td>
+                            <td className="py-3 px-4 text-right">
+                              {ext ? (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-indigo-50 text-indigo-700 border border-indigo-200">External Rx ($0)</span>
+                              ) : rem <= 0.005 ? (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">Paid</span>
+                              ) : pd > 0 ? (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-50 text-amber-800 border border-amber-200">Partially Paid</span>
+                              ) : (
+                                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200">Pending Payment</span>
+                              )}
+                            </td>
+                          </tr>
+                        )
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {/* TAB 3: PHARMACISTS STAFF DIRECTORY */}
+          {activeTab === 'pharmacists' && (
+          <>
           {/* Search, Filter and Actions Toolbar */}
           <section className="bg-white rounded-2xl p-3.5 sm:p-4 border border-rose-200/80 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
             <div className="flex flex-col sm:flex-row flex-1 items-stretch sm:items-center gap-2 sm:gap-3 w-full md:w-auto">
@@ -704,6 +1015,8 @@ export default function AdminPharmacyManagementPage() {
               </div>
             ))}
           </section>
+          </>
+          )}
 
         </main>
       </div>
@@ -895,22 +1208,28 @@ export default function AdminPharmacyManagementPage() {
                   </h4>
 
                   <div className="space-y-2.5">
-                    {prescriptions.filter(p => p.reception_stamped && p.status !== 'DISPENSED').map(p => (
-                      <div key={p.id} className="bg-white p-3.5 rounded-2xl border border-rose-200/80 shadow-xs flex items-center justify-between gap-3">
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-[#D90B6F]">{p.prescription_id || `RX-${p.id}`}</span>
-                            <span className="font-extrabold text-slate-900">{p.patient_name} ({p.patient_id})</span>
-                          </div>
-                          <p className="text-slate-600 text-[11px] mt-0.5">
-                            {p.medication} {p.strength || ''} &bull; {p.dosage} &bull; Qty: <span className="font-bold text-slate-900">{p.quantity}</span>
-                          </p>
-                        </div>
-                        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
-                          ✓ Reception Stamped
-                        </span>
+                    {prescriptions.filter(p => !isRxCompleted(p) && !isRxExternal(p)).length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 font-bold bg-slate-50 rounded-2xl border border-slate-200">
+                        No pending prescriptions in queue.
                       </div>
-                    ))}
+                    ) : (
+                      prescriptions.filter(p => !isRxCompleted(p) && !isRxExternal(p)).map(p => (
+                        <div key={p.id} className="bg-white p-3.5 rounded-2xl border border-rose-200/80 shadow-xs flex items-center justify-between gap-3">
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono font-bold text-[#D90B6F]">{p.prescription_id || `RX-${p.id}`}</span>
+                              <span className="font-extrabold text-slate-900">{p.patient_name} ({p.patient_id})</span>
+                            </div>
+                            <p className="text-slate-600 text-[11px] mt-0.5">
+                              {p.medication} {p.strength || ''} &bull; {p.dosage} &bull; Qty: <span className="font-bold text-slate-900">{p.quantity}</span>
+                            </p>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 shrink-0">
+                            {p.payment_status || 'Pending Payment'}
+                          </span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -979,25 +1298,23 @@ export default function AdminPharmacyManagementPage() {
                     Stock Ingestions & Supplier Deliveries Received
                   </h4>
                   <div className="space-y-2">
-                    <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-                      <div>
-                        <div className="font-bold text-slate-900">GSK East Africa & Horn Supply</div>
-                        <div className="text-[11px] text-slate-500">Paracetamol 500mg (+300 units) &bull; Batch: PARA-2026-B2</div>
+                    {batches.length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 font-bold bg-slate-50 rounded-2xl border border-slate-200">
+                        No stock batches received yet.
                       </div>
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
-                        Received & Verified
-                      </span>
-                    </div>
-
-                    <div className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
-                      <div>
-                        <div className="font-bold text-slate-900">Sanofi Aventis Pharmaceuticals</div>
-                        <div className="text-[11px] text-slate-500">Metformin 500mg (+400 units) &bull; Batch: MET-2026-08</div>
-                      </div>
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
-                        Received & Verified
-                      </span>
-                    </div>
+                    ) : (
+                      batches.slice(0, 10).map((b: any) => (
+                        <div key={b.id} className="bg-white p-3.5 rounded-2xl border border-slate-200 shadow-xs flex items-center justify-between">
+                          <div>
+                            <div className="font-bold text-slate-900">{b.supplier_name || 'Hospital Pharmacy Supplier'}</div>
+                            <div className="text-[11px] text-slate-500">{b.medicine_name} ({b.quantity} units) &bull; Batch: {b.batch_number}</div>
+                          </div>
+                          <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700">
+                            {b.status || 'Active'}
+                          </span>
+                        </div>
+                      ))
+                    )}
                   </div>
                 </div>
               )}
@@ -1029,16 +1346,22 @@ export default function AdminPharmacyManagementPage() {
                     Pharmacist Event & Audit Log
                   </h4>
                   <div className="relative pl-5 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
-                    <div className="relative">
-                      <div className="absolute -left-5 top-0.5 w-3 h-3 rounded-full bg-[#D90B6F] border-2 border-white shadow-sm"></div>
-                      <p className="font-bold text-slate-900">Dispensed RX-10020 (Atorvastatin 20mg)</p>
-                      <span className="text-[10px] text-slate-400">Today &bull; Batch LIP-2026-44 &bull; Verified Reception Stamp</span>
-                    </div>
-                    <div className="relative">
-                      <div className="absolute -left-5 top-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white shadow-sm"></div>
-                      <p className="font-bold text-slate-900">Checked in at {selectedPharmacist.counter_station}</p>
-                      <span className="text-[10px] text-slate-400">Today, 06:55 AM &bull; System biometric login</span>
-                    </div>
+                    {collectedPharmacyPayments.filter(p => String(p.cashier || p.pharmacist || '').toLowerCase() === selectedPharmacist.name.toLowerCase()).length === 0 ? (
+                      <div className="p-6 text-center text-slate-400 font-bold bg-slate-50 rounded-2xl border border-slate-200">
+                        No payment or dispensing audit entries recorded for {selectedPharmacist.name} yet.
+                      </div>
+                    ) : (
+                      collectedPharmacyPayments
+                        .filter(p => String(p.cashier || p.pharmacist || '').toLowerCase() === selectedPharmacist.name.toLowerCase())
+                        .slice(0, 12)
+                        .map((p: any) => (
+                          <div key={p.id} className="relative">
+                            <div className="absolute -left-5 top-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-white shadow-sm"></div>
+                            <p className="font-bold text-slate-900">Collected ${Number(p.amount || 0).toFixed(2)} ({p.payment_method}) &mdash; {p.patient_name} [{p.invoice_no}]</p>
+                            <span className="text-[10px] text-slate-400">{p.source} &bull; {p.services_summary} &bull; {p.created_at ? new Date(p.created_at).toLocaleString() : ''}</span>
+                          </div>
+                        ))
+                    )}
                   </div>
                 </div>
               )}

@@ -157,16 +157,25 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   try {
     const { searchParams } = new URL(req.url)
+    const idParam = searchParams.get('id')
     const bedNo = searchParams.get('bed_no')
+    const wardParam = searchParams.get('ward') || searchParams.get('ward_name')
 
-    if (!bedNo || !bedNo.trim()) {
-      return NextResponse.json({ detail: 'Bed number is required for deletion' }, { status: 400 })
+    if (!idParam && (!bedNo || !bedNo.trim())) {
+      return NextResponse.json({ detail: 'Bed ID or bed number is required for deletion' }, { status: 400 })
     }
 
-    const cleanBedNo = bedNo.trim()
-    const bed = await prisma.wardBed.findFirst({
-      where: { bed_no: cleanBedNo }
-    })
+    const cleanBedNo = (bedNo || '').trim()
+    const bedWhere: any = {}
+    if (idParam && !isNaN(Number(idParam))) {
+      bedWhere.id = Number(idParam)
+    } else {
+      bedWhere.bed_no = cleanBedNo
+      if (wardParam && wardParam.trim()) {
+        bedWhere.ward_name = wardParam.trim()
+      }
+    }
+    const bed = await prisma.wardBed.findFirst({ where: bedWhere })
 
     if (!bed) {
       return NextResponse.json({ detail: 'Bed not found' }, { status: 404 })

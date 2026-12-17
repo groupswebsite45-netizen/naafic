@@ -79,11 +79,17 @@ export async function POST(req: Request) {
     const diag = noteRes.value.diagnosis
     const cNotes = noteRes.value.clinicalNotes
 
+    const rawDoc = String(doctor_name || doctorName || '').trim()
+    const isGenericDoc = !rawDoc || ['general physician', 'attending physician', 'attending doctor', 'hospital physician', 'hospital doctor', 'doctor'].includes(rawDoc.toLowerCase())
+    const resolvedDocName = (user && getNormalizedRole(user) === 'DOCTOR' && user.full_name && isGenericDoc)
+      ? user.full_name
+      : (rawDoc && !isGenericDoc ? rawDoc : (user?.full_name || 'Attending Physician'))
+
     const newNote = await prisma.medicalNote.create({
       data: {
         patient_name: pName,
         patient_id: pId,
-        doctor_name: doctor_name || doctorName || user?.full_name || 'Attending Physician',
+        doctor_name: resolvedDocName,
         diagnosis: diag,
         clinical_notes: cNotes,
         referral_dept: referral_dept || referralDept || null,

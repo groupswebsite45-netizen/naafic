@@ -1561,3 +1561,32 @@ model Expense {
   @@index([is_void])
   @@map("expenses")
 }
+
+model DoctorBookingSchedule {
+  id               Int      @id @default(autoincrement())
+  doctor_id        Int      @unique @map("doctor_id")
+  doctor_name      String   @map("doctor_name") @db.VarChar(255)
+  is_available     Boolean  @default(true) @map("is_available")
+  available_slots  String   @map("available_slots") @db.Text
+  unavailable_note String?  @map("unavailable_note") @db.VarChar(255)
+  created_at       DateTime @default(now()) @map("created_at")
+  updated_at       DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([doctor_name], map: "idx_doctor_avail_name")
+  @@map("doctor_booking_schedules")
+}
+
+model DoctorAvailability {
+  id                    Int      @id @default(autoincrement())
+  doctor_id             Int      @unique @map("doctor_id")
+  doctor_name           String   @map("doctor_name") @db.VarChar(255)
+  is_accepting_bookings Boolean  @default(true) @map("is_accepting_bookings")
+  working_days_json     String   @map("working_days_json") @db.Text
+  available_slots_json  String   @map("available_slots_json") @db.Text
+  slot_duration_mins    Int      @default(30) @map("slot_duration_mins")
+  created_at            DateTime @default(now()) @map("created_at")
+  updated_at            DateTime @default(now()) @updatedAt @map("updated_at")
+
+  @@index([doctor_name])
+  @@map("doctor_availabilities")
+}

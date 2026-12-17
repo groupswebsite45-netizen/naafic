@@ -2,9 +2,12 @@
 
 import React, { useState, useEffect, useMemo } from 'react'
 import { validatePrescription, validateNonNumericText } from '@/lib/validation'
+import { parseAttachmentUrls, isPdfAttachment } from '@/lib/attachmentUtils'
+import { buildPatientRecordWhatsAppMessage, openWhatsAppShare } from '@/lib/whatsappShare'
 import {
   FileText,
   Printer,
+  Share2,
   X,
   User,
   Stethoscope,
@@ -114,9 +117,9 @@ export default function CompleteMedicalRecordModal({
           payment_status: 'PAID',
           dispense_status: 'DISPENSED',
           status: 'DISPENSED',
-          dispensed_by: 'Staff Pharmacist Zahra',
+          dispensed_by: 'Hospital Pharmacist',
           dispensed_at: new Date().toISOString(),
-          notes: 'Medication dispensed and verified by Hospital Pharmacy [STAMP: OFFICIAL SOMALI AMERICAN PHARMACY DISPENSED]'
+          notes: 'Medication dispensed and verified by Hospital Pharmacy [STAMP: OFFICIAL NAAFIC PHARMACY DISPENSED]'
         },
         ...(dossier?.prescriptions || []).slice(1)
       ]
@@ -126,11 +129,11 @@ export default function CompleteMedicalRecordModal({
           id: `dsp-edit-${Date.now()}`,
           medicine_name: editMedForm.medication,
           dosage: editMedForm.dosage || '1 Tablet daily',
-          pharmacist_name: 'Staff Pharmacist Zahra',
+          pharmacist_name: 'Hospital Pharmacist',
           quantity: 15,
           batch_number: 'NAAFIC-2026',
           dispensed_at: new Date().toISOString(),
-          notes: 'Medication dispensed and verified by Hospital Pharmacy [STAMP: OFFICIAL SOMALI AMERICAN PHARMACY DISPENSED]'
+          notes: 'Medication dispensed and verified by Hospital Pharmacy [STAMP: OFFICIAL NAAFIC PHARMACY DISPENSED]'
         },
         ...(dossier?.dispensingRecords || []).slice(1)
       ]
@@ -189,6 +192,12 @@ export default function CompleteMedicalRecordModal({
 
   const handlePrint = () => {
     window.print()
+  }
+
+  const handleShareWhatsApp = () => {
+    if (!dossier) return
+    const msg = buildPatientRecordWhatsAppMessage(dossier)
+    openWhatsAppShare(msg, dossier?.patient?.phone)
   }
 
   // Ensure last completed / dispensed prescriptions appear at the top
@@ -251,10 +260,10 @@ export default function CompleteMedicalRecordModal({
           const last = raw.dispensing_history[raw.dispensing_history.length - 1]
           if (last?.notes) return getCleanReadableText(last.notes, fallback)
         }
-        const by = raw.approved_by || raw.pharmacist || 'Staff Pharmacist Zahra'
+        const by = raw.approved_by || raw.pharmacist || 'Hospital Pharmacist'
         const qty = raw.dispensed_quantity || raw.total_quantity || 1
         const amt = raw.paid_amount !== undefined ? `$${Number(raw.paid_amount).toFixed(2)}` : ''
-        return `Dispensed ${qty} unit(s) by ${by}${amt ? ` • Payment received: ${amt}` : ''} [STAMP: OFFICIAL SOMALI AMERICAN PHARMACY DISPENSED]`
+        return `Dispensed ${qty} unit(s) by ${by}${amt ? ` • Payment received: ${amt}` : ''} [STAMP: OFFICIAL NAAFIC PHARMACY DISPENSED]`
       }
       return String(raw)
     }
@@ -355,6 +364,16 @@ export default function CompleteMedicalRecordModal({
               <div className="flex items-center gap-1.5 ml-1 print:hidden">
                 <button
                   type="button"
+                  onClick={handleShareWhatsApp}
+                  disabled={!dossier}
+                  className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-white font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer border border-emerald-300/40 shadow-sm disabled:opacity-50"
+                  title="Share patient medical record via WhatsApp"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Share via WhatsApp</span>
+                </button>
+                <button
+                  type="button"
                   onClick={handlePrint}
                   className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer border border-white/20 shadow-sm"
                   title="Print archive dossier"
@@ -440,7 +459,7 @@ export default function CompleteMedicalRecordModal({
                   </div>
                   <div className="bg-slate-50/60 p-3 rounded-2xl border border-slate-200/70">
                     <span className="text-slate-400 font-bold text-[10px] uppercase block">Address</span>
-                    <span className="font-bold text-slate-800 text-xs block truncate mt-1">{dossier.patient.address || 'Mogadishu, Somalia'}</span>
+                    <span className="font-bold text-slate-800 text-xs block truncate mt-1">{dossier.patient.address || 'Abudwak, Somalia'}</span>
                   </div>
                   <div className="bg-slate-50/60 p-3 rounded-2xl border border-slate-200/70">
                     <span className="text-slate-400 font-bold text-[10px] uppercase block">Blood Group</span>
@@ -657,6 +676,47 @@ export default function CompleteMedicalRecordModal({
                               <strong>Technician Remarks:</strong> {lab.notes}
                             </div>
                           )}
+
+                          {/* Attached Lab Images / Machine Printouts */}
+                          {(() => {
+                            const labImages = parseAttachmentUrls(lab.attachment_url || lab.attachmentUrl)
+                            if (labImages.length === 0) return null
+                            return (
+                              <div>
+                                <span className="text-slate-400 block text-[9px] sm:text-[10px] uppercase font-bold mb-1.5">
+                                  Attached Lab Images &amp; Printouts ({labImages.length})
+                                </span>
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  {labImages.map((imgUrl, i) =>
+                                    isPdfAttachment(imgUrl) ? (
+                                      <a
+                                        key={i}
+                                        href={imgUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        download={`lab-${lab.id || i + 1}.pdf`}
+                                        className="px-3 py-2 rounded-xl bg-white hover:bg-purple-50 border border-purple-300 text-purple-800 font-bold text-xs inline-flex items-center gap-1.5"
+                                      >
+                                        📄 Lab PDF #{i + 1}
+                                      </a>
+                                    ) : (
+                                      <div
+                                        key={i}
+                                        onClick={() => setActiveImagePreview(imgUrl)}
+                                        className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl border border-slate-300 bg-slate-100 overflow-hidden cursor-pointer hover:border-purple-500 hover:shadow-md transition-all relative group shrink-0"
+                                        title="Click to view full image"
+                                      >
+                                        <img src={imgUrl} alt={`Lab Attachment ${i + 1}`} className="w-full h-full object-cover" />
+                                        <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs">
+                                          <Scan className="w-4 h-4 text-white" />
+                                        </div>
+                                      </div>
+                                    )
+                                  )}
+                                </div>
+                              </div>
+                            )
+                          })()}
                         </div>
                       ))}
                     </div>
@@ -1013,7 +1073,7 @@ export default function CompleteMedicalRecordModal({
                         const matchedRecord = dossier.dispensingRecords.find(
                           (d: any) => d.prescription_id === rx.prescription_id || d.prescription_id === String(rx.id) || d.medicine_name === rx.medication
                         )
-                        const pharmacist = rx.dispensed_by || matchedRecord?.pharmacist_name || 'Staff Pharmacist Zahra'
+                        const pharmacist = rx.dispensed_by || matchedRecord?.pharmacist_name || 'Hospital Pharmacist'
                         const dispDate = rx.dispensed_at || matchedRecord?.dispensed_at
                         const qty = rx.quantity || matchedRecord?.quantity || 15
 
@@ -1042,7 +1102,7 @@ export default function CompleteMedicalRecordModal({
                             </div>
 
                             <div className="text-[10px] sm:text-[11px] text-emerald-800 bg-emerald-50 p-2.5 sm:px-3 sm:py-2 rounded-xl border border-emerald-200 font-medium flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-                              <span className="leading-relaxed"><strong>Pharmacy Official Stamp:</strong> {getCleanReadableText(rx.notes || matchedRecord?.notes, 'Medication dispensed and verified by Hospital Pharmacy [STAMP: OFFICIAL SOMALI AMERICAN PHARMACY DISPENSED]')}</span>
+                              <span className="leading-relaxed"><strong>Pharmacy Official Stamp:</strong> {getCleanReadableText(rx.notes || matchedRecord?.notes, 'Medication dispensed and verified by Hospital Pharmacy [STAMP: OFFICIAL NAAFIC PHARMACY DISPENSED]')}</span>
                               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[9px] sm:text-[10px] font-black bg-emerald-200/70 text-emerald-900 border border-emerald-300 shrink-0 self-start sm:self-auto">
                                 <CheckCircle2 className="w-3 h-3 text-emerald-700" />
                                 <span>DISPENSED</span>

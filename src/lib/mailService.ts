@@ -25,7 +25,7 @@ async function sendHospitalEmail({
   html: string
 }): Promise<{ success: boolean; message: string }> {
   const resendApiKey = process.env.RESEND_API_KEY?.trim()
-  const defaultSender = 'Somali American Hospital <onboarding@resend.dev>'
+  const defaultSender = 'NAAFIC Specialist Hospital <onboarding@resend.dev>'
   const mailFrom = process.env.MAIL_FROM?.trim() || defaultSender
 
   // 1. Primary: Resend API via native HTTP
@@ -60,7 +60,7 @@ async function sendHospitalEmail({
       const smtp = createSmtpTransporter()
       if (smtp) {
         try {
-          const fromName = process.env.MAIL_FROM_NAME || 'Somali American Hospital'
+          const fromName = process.env.MAIL_FROM_NAME || 'NAAFIC Specialist Hospital'
           const fromAddress = process.env.MAIL_FROM_ADDRESS || process.env.MAIL_USERNAME || 'noreply@hospital.com'
           await smtp.sendMail({
             from: `"${fromName}" <${fromAddress}>`,
@@ -81,7 +81,7 @@ async function sendHospitalEmail({
   const transporter = createSmtpTransporter()
   if (transporter) {
     try {
-      const fromName = process.env.MAIL_FROM_NAME || 'Somali American Hospital'
+      const fromName = process.env.MAIL_FROM_NAME || 'NAAFIC Specialist Hospital'
       const fromAddress = process.env.MAIL_FROM_ADDRESS || process.env.MAIL_USERNAME || 'noreply@hospital.com'
       await transporter.sendMail({
         from: `"${fromName}" <${fromAddress}>`,
@@ -143,7 +143,7 @@ export async function sendPasswordResetOtpEmail(
   recipientName?: string
 ): Promise<{ success: boolean; message: string }> {
   const displayName = recipientName || toEmail.split('@')[0]
-  const subject = 'Password Reset Verification Code - Somali American Hospital'
+  const subject = 'Password Reset Verification Code - NAAFIC Specialist Hospital'
 
   const htmlContent = `
     <!DOCTYPE html>
@@ -176,7 +176,7 @@ export async function sendPasswordResetOtpEmail(
         <!-- Header -->
         <div class="header">
           <div style="font-size: 32px; line-height: 1;">🏥</div>
-          <div class="hospital-title">SOMALI AMERICAN HOSPITAL</div>
+          <div class="hospital-title">NAAFIC SPECIALIST HOSPITAL</div>
           <div class="hospital-sub">Password Reset Verification</div>
         </div>
 
@@ -184,7 +184,7 @@ export async function sendPasswordResetOtpEmail(
         <div class="content">
           <div class="greeting">Hello ${displayName},</div>
           <p class="body-p">
-            We received a request to reset your password for your <strong>Somali American Hospital</strong> account.
+            We received a request to reset your password for your <strong>NAAFIC Specialist Hospital</strong> account.
           </p>
           <p class="body-p">
             Your 6-digit verification code is:
@@ -201,19 +201,19 @@ export async function sendPasswordResetOtpEmail(
 
           <!-- Security Notice -->
           <div class="security-card">
-            <strong>Security Notice:</strong> If you did not request a password reset, please ignore this email and do not share this verification code with anyone. For your security, Somali American Hospital will never ask you to send your verification code or password to anyone.
+            <strong>Security Notice:</strong> If you did not request a password reset, please ignore this email and do not share this verification code with anyone. For your security, NAAFIC Specialist Hospital will never ask you to send your verification code or password to anyone.
           </div>
 
           <div class="signoff">
             Regards,<br />
-            <strong>Somali American Hospital</strong><br />
+            <strong>NAAFIC Specialist Hospital</strong><br />
             Hospital Management System
           </div>
         </div>
 
         <!-- Footer -->
         <div class="footer">
-          &copy; ${new Date().getFullYear()} Somali American Hospital. All rights reserved.<br />
+          &copy; ${new Date().getFullYear()} NAAFIC Specialist Hospital. All rights reserved.<br />
           Enterprise EMR &bull; Confidential Clinical Operations
         </div>
       </div>
@@ -232,10 +232,10 @@ export async function sendPasswordResetOtpEmail(
  * Send Email Verification Code Email
  */
 export async function sendVerificationEmail(toEmail: string, code: string): Promise<{ success: boolean; message: string }> {
-  const subject = `Your Verification Code: ${code} - Somali American Hospital`
+  const subject = `Your Verification Code: ${code} - NAAFIC Specialist Hospital`
   const htmlContent = `
     <div style="font-family: Arial, sans-serif; padding: 24px; background: #f8fafc; border-radius: 16px; border: 1px solid #e2e8f0; max-width: 500px; margin: 0 auto;">
-      <h2 style="color: #003B94; margin-bottom: 8px;">Somali American Hospital</h2>
+      <h2 style="color: #003B94; margin-bottom: 8px;">NAAFIC Specialist Hospital</h2>
       <p style="color: #475569;">Your 6-digit verification code is:</p>
       <div style="font-size: 36px; font-weight: 900; letter-spacing: 8px; color: #0052CC; padding: 16px 0;">${code}</div>
       <p style="color: #64748b; font-size: 13px;">This code is valid for 10 minutes. If you did not request this, please ignore this email.</p>
@@ -253,7 +253,7 @@ export async function sendVerificationEmail(toEmail: string, code: string): Prom
  * Send Email Verification Link Email
  */
 export async function sendVerificationLinkEmail(toEmail: string, verificationUrl: string): Promise<{ success: boolean; message: string }> {
-  const subject = 'Verify Your Email Address - Somali American Hospital'
+  const subject = 'Verify Your Email Address - NAAFIC Specialist Hospital'
   const htmlContent = `
     <!DOCTYPE html>
     <html>
@@ -274,7 +274,7 @@ export async function sendVerificationLinkEmail(toEmail: string, verificationUrl
     <body>
       <div class="container">
         <div class="header">
-          <div class="logo">🏥 SOMALI AMERICAN HOSPITAL</div>
+          <div class="logo">🏥 NAAFIC SPECIALIST HOSPITAL</div>
         </div>
         <div class="title">Verify Your Email Address</div>
         <p class="body-text">
@@ -287,7 +287,7 @@ export async function sendVerificationLinkEmail(toEmail: string, verificationUrl
           This link is valid for 15 minutes. If you did not request this, please ignore this email.
         </p>
         <div class="footer">
-          &copy; ${new Date().getFullYear()} Somali American Hospital. All rights reserved.
+          &copy; ${new Date().getFullYear()} NAAFIC Specialist Hospital. All rights reserved.
         </div>
       </div>
     </body>
@@ -342,7 +342,7 @@ export async function sendPasswordSetupWelcomeEmail(payload: PasswordSetupWelcom
     <body>
       <div class="container">
         <div class="header">
-          <div class="logo">🏥 SOMALI AMERICAN HOSPITAL</div>
+          <div class="logo">🏥 NAAFIC SPECIALIST HOSPITAL</div>
         </div>
         <div class="greeting">Welcome, ${payload.fullName}!</div>
         <p class="body-text">
@@ -368,7 +368,7 @@ export async function sendPasswordSetupWelcomeEmail(payload: PasswordSetupWelcom
         </div>
 
         <div class="footer">
-          &copy; ${new Date().getFullYear()} Somali American Hospital &bull; Confidential & Secure
+          &copy; ${new Date().getFullYear()} NAAFIC Specialist Hospital &bull; Confidential & Secure
         </div>
       </div>
     </body>

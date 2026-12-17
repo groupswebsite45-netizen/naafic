@@ -55,7 +55,8 @@ export async function getPaymentSourceBalances(): Promise<Record<string, Payment
     const [payments, legacyExpenses] = await Promise.all([
       db.payment.findMany({
         where: {
-          status: { in: ['Paid', 'PAID', 'paid', 'Completed', 'COMPLETED', 'completed'] },
+          status: { in: ['Paid', 'PAID', 'paid', 'Completed', 'COMPLETED', 'completed', 'Partial', 'Partially Paid'] },
+          OR: [{ service_type: null }, { service_type: { not: 'PHARMACY_DEBT' } }],
           NOT: { is_void: true }
         },
         select: {

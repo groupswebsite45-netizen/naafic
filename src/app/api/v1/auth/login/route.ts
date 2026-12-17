@@ -47,23 +47,7 @@ export async function POST(req: Request) {
       )
     }
 
-    let isValid = await verifyPassword(cleanPassword, user.hashed_password)
-
-    // Convenient hospital department fallback passwords
-    if (!isValid) {
-      const rolePrefix = cleanEmail.split('@')[0].replace(/\d+/g, '') // e.g. 'admin', 'doctor', 'reception'
-      const acceptedAliases = [
-        `${rolePrefix}password`,
-        rolePrefix,
-        `${rolePrefix}123`,
-        'adminpassword',
-        'password',
-        '123456'
-      ]
-      if (acceptedAliases.includes(cleanPassword.toLowerCase())) {
-        isValid = true
-      }
-    }
+    const isValid = await verifyPassword(cleanPassword, user.hashed_password)
 
     if (!isValid) {
       return NextResponse.json(

@@ -16,9 +16,11 @@ import {
   ShieldCheck,
   Sparkles,
   RotateCcw,
+  Share2,
 } from 'lucide-react'
 import { PublicHospitalData } from './types'
 import { PublicMagneticButton, PublicReveal, SectionHeading } from './PublicPrimitives'
+import { buildBookingWhatsAppMessage, openWhatsAppShare } from '@/lib/whatsappShare'
 import {
   validatePatientName,
   validateEmail,
@@ -59,14 +61,15 @@ export default function PublicBookingSection({
 }: PublicBookingSectionProps) {
   const todayStr = useMemo(() => getTodayDateString(), [])
 
+  const initialDoctorName = preselectedDoctor || data.doctors[0]?.name || ''
+  const initialDoctorObj = data.doctors.find((d) => d.name === initialDoctorName)
+
   const [patientName, setPatientName] = useState('')
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
+  const [doctorName, setDoctorName] = useState(initialDoctorName)
   const [department, setDepartment] = useState(
-    preselectedDepartment || data.departments[0] || 'General Medicine'
-  )
-  const [doctorName, setDoctorName] = useState(
-    preselectedDoctor || data.doctors[0]?.name || ''
+    initialDoctorObj?.department || preselectedDepartment || data.departments[0] || 'General Medicine'
   )
   const [date, setDate] = useState(todayStr)
   const [selectedTime, setSelectedTime] = useState(data.availableSlots[0] || '09:00 AM')
@@ -75,20 +78,43 @@ export default function PublicBookingSection({
   const [slots, setSlots] = useState<{ time: string; available: boolean }[]>(
     (data.availableSlots || []).map((t) => ({ time: t, available: true }))
   )
+  const [doctorAvailable, setDoctorAvailable] = useState(true)
+  const [doctorUnavailableNote, setDoctorUnavailableNote] = useState('')
+  const [doctorWorkingDays, setDoctorWorkingDays] = useState<string[]>(
+    initialDoctorObj?.workingDays || ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu']
+  )
+  const [doctorHoursSummary, setDoctorHoursSummary] = useState<string>(
+    initialDoctorObj?.hoursSummary || '08:30 AM – 04:30 PM'
+  )
   const [loadingSlots, setLoadingSlots] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
   const [confirmation, setConfirmation] = useState<BookingConfirmation | null>(null)
+  const [copiedRef, setCopiedRef] = useState(false)
+
+  const selectedDoctorObj = useMemo(
+    () => data.doctors.find((d) => d.name === doctorName) || null,
+    [data.doctors, doctorName]
+  )
+
+  // Always lock Medical Department to the selected doctor's exact specialty/department
+  useEffect(() => {
+    if (selectedDoctorObj?.department) {
+      setDepartment(selectedDoctorObj.department)
+    }
+  }, [selectedDoctorObj])
 
   // Sync external pre-selections when user clicks "Book" on a Doctor or Service card
   useEffect(() => {
     if (preselectedDepartment) {
-      setDepartment(preselectedDepartment)
       const deptDoc = data.doctors.find(
         (d) => d.department.toLowerCase() === preselectedDepartment.toLowerCase()
       )
       if (deptDoc && !preselectedDoctor) {
         setDoctorName(deptDoc.name)
+        setDepartment(deptDoc.department)
+      } else if (!selectedDoctorObj) {
+        setDepartment(preselectedDepartment)
       }
     }
   }, [preselectedDepartment, preselectedDoctor, data.doctors])
@@ -99,25 +125,35 @@ export default function PublicBookingSection({
     }
   }, [preselectedDoctor])
 
-  // Fetch real-time slot availability for the selected doctor + date
+  // Fetch real-time slot availability for the selected date (prevents any two people booking the same time)
   useEffect(() => {
-    if (!doctorName || !date) return
+    if (!date) return
     let active = true
     setLoadingSlots(true)
     fetch(
-      `/api/v1/public/hospital-info?doctor=${encodeURIComponent(doctorName)}&date=${encodeURIComponent(date)}`
+      `/api/v1/public/hospital-info?doctor=${encodeURIComponent(doctorName || '')}&date=${encodeURIComponent(date)}`
     )
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
-        if (!active || !json?.slots) return
-        setSlots(json.slots)
+        if (!active || !json) return
+        const isDocAvail = json.isAvailable !== false && Array.isArray(json.slots) && json.slots.length > 0
+        setDoctorAvailable(isDocAvail)
+        setDoctorUnavailableNote(String(json.unavailableNote || ''))
+        if (Array.isArray(json.workingDays)) setDoctorWorkingDays(json.workingDays)
+        if (typeof json.hoursSummary === 'string' && json.hoursSummary) setDoctorHoursSummary(json.hoursSummary)
+        const nextSlots = Array.isArray(json.slots) ? json.slots : []
+        setSlots(nextSlots)
         // If currently selected slot became unavailable, auto-select the first available slot
-        const stillOpen = json.slots.find(
-          (s: { time: string; available: boolean }) => s.time === selectedTime && s.available
-        )
-        if (!stillOpen) {
-          const firstOpen = json.slots.find((s: { time: string; available: boolean }) => s.available)
-          if (firstOpen) setSelectedTime(firstOpen.time)
+        if (!isDocAvail) {
+          setSelectedTime('')
+        } else {
+          const stillOpen = nextSlots.find(
+            (s: { time: string; available: boolean }) => s.time === selectedTime && s.available
+          )
+          if (!stillOpen) {
+            const firstOpen = nextSlots.find((s: { time: string; available: boolean }) => s.available)
+            setSelectedTime(firstOpen ? firstOpen.time : '')
+          }
         }
       })
       .catch(() => {})
@@ -148,12 +184,18 @@ export default function PublicBookingSection({
       setErrorMsg(emailRes.error || 'Please enter a valid email address.')
       return
     }
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < todayStr) {
-      setErrorMsg('Please select today or a future date.')
+    if (!todayStr || !/^\d{4}-\d{2}-\d{2}$/.test(todayStr)) {
+      setErrorMsg('Invalid appointment date.')
+      return
+    }
+    if (!doctorAvailable || slots.length === 0) {
+      setErrorMsg(
+        `${doctorName || 'This doctor'} is currently Not Available for online booking${doctorUnavailableNote ? ` (${doctorUnavailableNote})` : ''}. Fadlan dooro dhakhtar kale.`
+      )
       return
     }
     const activeSlot = slots.find((s) => s.time === selectedTime && s.available)
-    if (!activeSlot && slots.length > 0) {
+    if (!activeSlot) {
       setErrorMsg('Please select an available time slot.')
       return
     }
@@ -183,6 +225,14 @@ export default function PublicBookingSection({
       const json = await res.json()
       if (!res.ok) {
         setErrorMsg(json.detail || 'Could not schedule appointment. Please check your details.')
+        if (json.code === 'TIME_SLOT_TAKEN' && date) {
+          fetch(`/api/v1/public/hospital-info?doctor=${encodeURIComponent(doctorName || '')}&date=${encodeURIComponent(date)}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((refreshed) => {
+              if (refreshed?.slots) setSlots(refreshed.slots)
+            })
+            .catch(() => {})
+        }
         return
       }
 
@@ -318,13 +368,33 @@ export default function PublicBookingSection({
 
                   {/* Appointment Confirmation Pass */}
                   <div className="w-full max-w-md rounded-2xl bg-[#061B3A] text-white p-5 text-left space-y-3 shadow-xl">
-                    <div className="flex items-center justify-between pb-3 border-b border-white/15">
-                      <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/65">
-                        Reference Number
-                      </span>
-                      <span className="px-3 py-1 rounded-lg bg-[#F50078] text-white font-mono font-black text-xs">
-                        {confirmation.reference}
-                      </span>
+                    <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/15">
+                      <div>
+                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-white/65 block">
+                          Unique Booking ID
+                        </span>
+                        <span className="text-[10px] text-white/55">
+                          Show this ID at Reception to look up your booking
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="px-3 py-1 rounded-lg bg-[#F50078] text-white font-mono font-black text-xs tracking-wider">
+                          {confirmation.reference}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                              navigator.clipboard.writeText(confirmation.reference).catch(() => {})
+                              setCopiedRef(true)
+                              setTimeout(() => setCopiedRef(false), 2000)
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold cursor-pointer transition-colors"
+                        >
+                          {copiedRef ? 'Copied ✓' : 'Copy'}
+                        </button>
+                      </div>
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                       <div>
@@ -348,14 +418,24 @@ export default function PublicBookingSection({
                     </div>
                   </div>
 
-                  <PublicMagneticButton
-                    type="button"
-                    onClick={handleReset}
-                    className="px-6 py-3 rounded-2xl bg-[#061B3A] hover:bg-[#0D2D5E] text-white font-bold text-xs cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4 text-[#FF2A92]" />
-                    <span>Book Another Appointment</span>
-                  </PublicMagneticButton>
+                  <div className="flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => openWhatsAppShare(buildBookingWhatsAppMessage(confirmation), phone)}
+                      className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md cursor-pointer transition-all"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      <span>Share via WhatsApp</span>
+                    </button>
+                    <PublicMagneticButton
+                      type="button"
+                      onClick={handleReset}
+                      className="px-6 py-3 rounded-2xl bg-[#061B3A] hover:bg-[#0D2D5E] text-white font-bold text-xs cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4 text-[#FF2A92]" />
+                      <span>Book Another Appointment</span>
+                    </PublicMagneticButton>
+                  </div>
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5">
@@ -458,36 +538,20 @@ export default function PublicBookingSection({
                         type="date"
                         required
                         min={todayStr}
-                        value={date}
-                        onChange={(e) => setDate(e.target.value)}
-                        className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#F5F7FC] border border-[#061B3A]/15 text-base sm:text-sm font-semibold text-[#061B3A] focus:bg-white focus:outline-none"
+                        max={todayStr}
+                        value={todayStr}
+                        readOnly
+                        disabled
+                        className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#EEF2F9] border border-[#061B3A]/15 text-base sm:text-sm font-semibold text-[#061B3A]/85 cursor-not-allowed focus:outline-none"
                       />
+                      <p className="text-[10.5px] font-semibold text-[#061B3A]/55">
+                        Locked to today&apos;s date (Taariikhda maanta — lama beddeli karo)
+                      </p>
                     </div>
                   </div>
 
-                  {/* Row 3: Department & Preferred Doctor */}
+                  {/* Row 3: Preferred Doctor & Auto-Matched Medical Department */}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="space-y-1.5">
-                      <label htmlFor="pub-apt-dept" className="block text-xs font-extrabold text-[#061B3A]">
-                        Medical Department *
-                      </label>
-                      <div className="relative">
-                        <Building2 className="w-4 h-4 text-[#F50078] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <select
-                          id="pub-apt-dept"
-                          value={department}
-                          onChange={(e) => setDepartment(e.target.value)}
-                          className="w-full min-h-[46px] pl-10 pr-4 py-2.5 rounded-xl bg-[#F5F7FC] border border-[#061B3A]/15 text-base sm:text-sm font-semibold text-[#061B3A] focus:bg-white focus:outline-none cursor-pointer"
-                        >
-                          {data.departments.map((d) => (
-                            <option key={d} value={d}>
-                              {d}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </div>
-
                     <div className="space-y-1.5">
                       <label htmlFor="pub-apt-doctor" className="block text-xs font-extrabold text-[#061B3A]">
                         Preferred Doctor *
@@ -497,12 +561,20 @@ export default function PublicBookingSection({
                         <select
                           id="pub-apt-doctor"
                           value={doctorName}
-                          onChange={(e) => setDoctorName(e.target.value)}
+                          onChange={(e) => {
+                            const nextName = e.target.value
+                            setDoctorName(nextName)
+                            const nextDoc = data.doctors.find((d) => d.name === nextName)
+                            if (nextDoc?.department) {
+                              setDepartment(nextDoc.department)
+                            }
+                          }}
                           className="w-full min-h-[46px] pl-10 pr-4 py-2.5 rounded-xl bg-[#F5F7FC] border border-[#061B3A]/15 text-base sm:text-sm font-semibold text-[#061B3A] focus:bg-white focus:outline-none cursor-pointer"
                         >
                           {data.doctors.map((doc) => (
                             <option key={doc.id} value={doc.name}>
                               {doc.name} ({doc.department})
+                              {doc.isAvailableForBooking === false ? ' — Not Available' : ''}
                             </option>
                           ))}
                           {data.doctors.length === 0 && (
@@ -511,7 +583,85 @@ export default function PublicBookingSection({
                         </select>
                       </div>
                     </div>
+
+                    <div className="space-y-1.5">
+                      <label htmlFor="pub-apt-dept" className="block text-xs font-extrabold text-[#061B3A]">
+                        Medical Department *
+                      </label>
+                      <div className="relative">
+                        <Building2 className="w-4 h-4 text-[#F50078] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <select
+                          id="pub-apt-dept"
+                          value={selectedDoctorObj ? selectedDoctorObj.department : department}
+                          disabled={Boolean(selectedDoctorObj)}
+                          onChange={(e) => setDepartment(e.target.value)}
+                          className={`w-full min-h-[46px] pl-10 pr-4 py-2.5 rounded-xl border border-[#061B3A]/15 text-base sm:text-sm font-semibold text-[#061B3A] focus:outline-none ${
+                            selectedDoctorObj
+                              ? 'bg-[#EEF2F9] text-[#061B3A]/85 cursor-not-allowed'
+                              : 'bg-[#F5F7FC] focus:bg-white cursor-pointer'
+                          }`}
+                        >
+                          {selectedDoctorObj ? (
+                            <option value={selectedDoctorObj.department}>
+                              {selectedDoctorObj.department}
+                            </option>
+                          ) : (
+                            data.departments.map((d) => (
+                              <option key={d} value={d}>
+                                {d}
+                              </option>
+                            ))
+                          )}
+                        </select>
+                      </div>
+                      {selectedDoctorObj && (
+                        <p className="text-[10.5px] font-semibold text-[#061B3A]/55">
+                          Automatically locked to {selectedDoctorObj.name}&apos;s department
+                        </p>
+                      )}
+                    </div>
                   </div>
+
+                  {/* Doctor Working Days & Hours Banner (Maalmaha & Waqtiga Dhakhtarka) */}
+                  {doctorName && (
+                    <div className="p-3.5 sm:p-4 rounded-2xl bg-[#F5F7FC] border border-[#061B3A]/12 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#061B3A]">
+                          <CalendarCheck className="w-4 h-4 text-[#F50078]" />
+                          <span>Doctor Working Days &amp; Hours (Maalmaha &amp; Waqtiga Dhakhtarka)</span>
+                        </div>
+                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#061B3A]/12 text-[11px] font-extrabold text-[#061B3A]">
+                          <Clock className="w-3.5 h-3.5 text-[#F50078]" />
+                          <span>{doctorHoursSummary || '08:30 AM – 04:30 PM'}</span>
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { id: 'Sat', label: 'Sat / Sabti' },
+                          { id: 'Sun', label: 'Sun / Axad' },
+                          { id: 'Mon', label: 'Mon / Isniin' },
+                          { id: 'Tue', label: 'Tue / Talaado' },
+                          { id: 'Wed', label: 'Wed / Arbaco' },
+                          { id: 'Thu', label: 'Thu / Khamiis' },
+                          { id: 'Fri', label: 'Fri / Jimco' },
+                        ].map((d) => {
+                          const works = doctorWorkingDays.includes(d.id)
+                          return (
+                            <span
+                              key={d.id}
+                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border ${
+                                works
+                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                                  : 'bg-white/60 text-[#061B3A]/35 border-[#061B3A]/10 line-through'
+                              }`}
+                            >
+                              {d.label}
+                            </span>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Row 4: Live Time Slots */}
                   <div className="space-y-2.5">
@@ -526,28 +676,48 @@ export default function PublicBookingSection({
                         </span>
                       )}
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-2.5">
-                      {slots.slice(0, 10).map((slot) => {
-                        const active = selectedTime === slot.time && slot.available
-                        return (
-                          <button
-                            key={slot.time}
-                            type="button"
-                            disabled={!slot.available}
-                            onClick={() => setSelectedTime(slot.time)}
-                            className={`min-h-[42px] py-2.5 px-2.5 rounded-xl text-xs font-bold transition-all border ${
-                              !slot.available
-                                ? 'bg-[#061B3A]/5 text-[#061B3A]/30 border-[#061B3A]/5 line-through cursor-not-allowed'
-                                : active
-                                  ? 'bg-gradient-to-r from-[#F50078] to-[#FF2A92] text-white border-[#F50078] shadow-md cursor-pointer'
-                                  : 'bg-[#F5F7FC] hover:bg-[#FFF0F7] text-[#061B3A] border-[#061B3A]/10 hover:border-[#F50078]/40 cursor-pointer'
-                            }`}
-                          >
-                            {slot.time}
-                          </button>
-                        )
-                      })}
-                    </div>
+                    {!loadingSlots && (!doctorAvailable || slots.length === 0) ? (
+                      <div className="p-4 rounded-2xl bg-[#FFF0F7] border border-[#F50078]/35 text-center space-y-1.5">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F50078]/15 text-[#C80062] text-[11px] font-black uppercase tracking-wider">
+                          <AlertCircle className="w-3.5 h-3.5" />
+                          <span>Not Available</span>
+                        </div>
+                        <p className="text-xs font-extrabold text-[#061B3A]">
+                          {doctorName || 'Selected doctor'} is currently Not Available for online booking.
+                        </p>
+                        {doctorUnavailableNote && (
+                          <p className="text-[11px] font-semibold text-[#C80062]">
+                            Note: {doctorUnavailableNote}
+                          </p>
+                        )}
+                        <p className="text-[11px] font-medium text-[#061B3A]/65">
+                          Fadlan dooro dhakhtar kale oo available ah ama dib u hubi hadhow.
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-2.5">
+                        {slots.map((slot) => {
+                          const active = selectedTime === slot.time && slot.available
+                          return (
+                            <button
+                              key={slot.time}
+                              type="button"
+                              disabled={!slot.available}
+                              onClick={() => setSelectedTime(slot.time)}
+                              className={`min-h-[42px] py-2.5 px-2.5 rounded-xl text-xs font-bold transition-all border ${
+                                !slot.available
+                                  ? 'bg-[#061B3A]/5 text-[#061B3A]/30 border-[#061B3A]/5 line-through cursor-not-allowed'
+                                  : active
+                                    ? 'bg-gradient-to-r from-[#F50078] to-[#FF2A92] text-white border-[#F50078] shadow-md cursor-pointer'
+                                    : 'bg-[#F5F7FC] hover:bg-[#FFF0F7] text-[#061B3A] border-[#061B3A]/10 hover:border-[#F50078]/40 cursor-pointer'
+                              }`}
+                            >
+                              {slot.time}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )}
                   </div>
 
                   {/* Row 5: Additional Message */}
@@ -572,13 +742,18 @@ export default function PublicBookingSection({
                   {/* Submit CTA */}
                   <PublicMagneticButton
                     type="submit"
-                    disabled={submitting}
-                    className="w-full min-h-[52px] py-4 px-6 rounded-2xl bg-gradient-to-r from-[#F50078] via-[#FF2A92] to-[#C80062] text-white font-extrabold text-sm shadow-[0_14px_34px_-10px_rgba(245,0,120,0.75)] hover:shadow-[0_18px_40px_-8px_rgba(245,0,120,0.9)] cursor-pointer disabled:opacity-60"
+                    disabled={submitting || !doctorAvailable || slots.length === 0}
+                    className="w-full min-h-[52px] py-4 px-6 rounded-2xl bg-gradient-to-r from-[#F50078] via-[#FF2A92] to-[#C80062] text-white font-extrabold text-sm shadow-[0_14px_34px_-10px_rgba(245,0,120,0.75)] hover:shadow-[0_18px_40px_-8px_rgba(245,0,120,0.9)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {submitting ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
                         <span>Confirming Appointment...</span>
+                      </>
+                    ) : !doctorAvailable || slots.length === 0 ? (
+                      <>
+                        <AlertCircle className="w-4 h-4" />
+                        <span>Doctor Currently Not Available</span>
                       </>
                     ) : (
                       <>

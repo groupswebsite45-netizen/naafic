@@ -247,8 +247,8 @@ export const inpatientService = {
     return res.data
   },
 
-  deleteBed: async (bed_no: string) => {
-    const res = await api.delete('/wards/beds', { params: { bed_no } })
+  deleteBed: async (bed_no: string, ward_name?: string, id?: number) => {
+    const res = await api.delete('/wards/beds', { params: { bed_no, ...(ward_name ? { ward_name } : {}), ...(id ? { id } : {}) } })
     return res.data
   },
 

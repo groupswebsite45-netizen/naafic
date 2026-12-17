@@ -90,16 +90,15 @@ function evaluateVitalStatus(vitals: {
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const { searchParams } = new URL(req.url)
     const patientId = searchParams.get('patient_id')
     const limit = parseInt(searchParams.get('limit') || '50')
 
     const where: any = {}
     if (patientId) where.patient_id = patientId
-    if (user && !isAdminRole(user) && getNormalizedRole(user) === 'NURSE') {
-      const variants = getStaffNameVariants(user)
-      where.OR = variants.length > 0 ? variants.map((v) => ({ recorded_by: { contains: v } })) : [{ id: -1 }]
-    }
 
     const vitals = await prisma.vitalSigns.findMany({
       where,

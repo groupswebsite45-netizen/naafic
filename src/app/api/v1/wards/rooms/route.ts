@@ -161,18 +161,18 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ detail: 'Room ID or ward_name + room_no is required' }, { status: 400 })
     }
 
-    const room = await prisma.room.findFirst({
-      where: {
-        OR: [
-          { id: id ? Number(id) : undefined },
-          { ward_name: ward_name ? ward_name.trim() : undefined, room_no: room_no ? room_no.trim() : undefined }
-        ]
-      },
-      include: {
-        ward: true,
-        beds: true
-      }
-    })
+    const roomOr: any[] = []
+    if (id && !isNaN(Number(id))) roomOr.push({ id: Number(id) })
+    if (ward_name && room_no) roomOr.push({ ward_name: ward_name.trim(), room_no: room_no.trim() })
+    const room = roomOr.length > 0
+      ? await prisma.room.findFirst({
+          where: { OR: roomOr },
+          include: {
+            ward: true,
+            beds: true
+          }
+        })
+      : null
 
     if (!room) {
       return NextResponse.json({ detail: 'Room not found' }, { status: 404 })
@@ -296,14 +296,12 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ detail: 'Room ID or ward + room_no is required' }, { status: 400 })
     }
 
-    const room = await prisma.room.findFirst({
-      where: {
-        OR: [
-          { id: id ? Number(id) : undefined },
-          { ward_name: wardName ? wardName.trim() : undefined, room_no: roomNo ? roomNo.trim() : undefined }
-        ]
-      }
-    })
+    const delRoomOr: any[] = []
+    if (id && !isNaN(Number(id))) delRoomOr.push({ id: Number(id) })
+    if (wardName && roomNo) delRoomOr.push({ ward_name: wardName.trim(), room_no: roomNo.trim() })
+    const room = delRoomOr.length > 0
+      ? await prisma.room.findFirst({ where: { OR: delRoomOr } })
+      : null
 
     const targetWard = room?.ward_name || wardName?.trim()
     const targetRoom = room?.room_no || roomNo?.trim()

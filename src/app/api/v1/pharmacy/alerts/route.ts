@@ -177,6 +177,13 @@ export async function PUT(req: Request) {
     }
 
     if (alert_id) {
+      if (String(alert_id).startsWith('LIVE-')) {
+        return NextResponse.json({ success: true, alert_id, is_read: true, virtual: true })
+      }
+      const existingAlert = await prisma.pharmacyAlert.findUnique({ where: { alert_id } })
+      if (!existingAlert) {
+        return NextResponse.json({ success: true, alert_id, is_read: true, not_persisted: true })
+      }
       const updated = await prisma.pharmacyAlert.update({
         where: { alert_id },
         data: { is_read: true }

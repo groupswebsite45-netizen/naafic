@@ -125,7 +125,7 @@ export default function InpatientWardBedManagement({ onBackToDashboard }: Props)
     ageUnit: 'Years' as 'Years' | 'Months' | 'Days',
     gender: 'Male',
     phone: '',
-    address: 'Mogadishu',
+    address: 'Abudwak',
     bloodGroup: 'Unknown'
   })
   const [submittingQuickReg, setSubmittingQuickReg] = useState(false)
@@ -833,7 +833,7 @@ export default function InpatientWardBedManagement({ onBackToDashboard }: Props)
       }))
 
       setShowQuickRegDrawer(false)
-      setQuickRegForm({ name: '', age: '', ageUnit: 'Years', gender: 'Male', phone: '', address: 'Mogadishu', bloodGroup: 'Unknown' })
+      setQuickRegForm({ name: '', age: '', ageUnit: 'Years', gender: 'Male', phone: '', address: 'Abudwak', bloodGroup: 'Unknown' })
       showToast(`Patient ${normalized.full_name} (${normalized.patient_id}) registered & selected!`, 'success')
     } catch (err: any) {
       console.error('Quick registration error:', err)
@@ -1164,7 +1164,7 @@ export default function InpatientWardBedManagement({ onBackToDashboard }: Props)
     if (!ok) return
 
     try {
-      await inpatientService.deleteBed(bed.bed_no)
+      await inpatientService.deleteBed(bed.bed_no, bed.ward_name, bed.id)
       showToast(`Bed "${bed.bed_no}" deleted successfully`, 'success')
       setShowBedDetailsModal(false)
       loadData(true)

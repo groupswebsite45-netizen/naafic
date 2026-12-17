@@ -10,8 +10,8 @@ export async function GET(req: Request) {
     const wardName = searchParams.get('ward')
     const nurseIdStr = searchParams.get('nurse_id')
 
-    // 1. Fetch admitted inpatient count
-    const whereAdmission: any = { status: 'ADMITTED' }
+    // 1. Fetch active inpatient count (ADMITTED, UNDER_TREATMENT, OBSERVATION, CRITICAL)
+    const whereAdmission: any = { status: { in: ['ADMITTED', 'UNDER_TREATMENT', 'OBSERVATION', 'CRITICAL'] } }
     if (wardName && wardName !== 'ALL') {
       whereAdmission.ward_name = wardName
     }
@@ -55,7 +55,7 @@ export async function GET(req: Request) {
             attending_doctor: adm.attending_doctor,
             diagnosis: adm.diagnosis,
             vitals: v,
-            reason: `SpO2: ${v.spo2 || 'N/A'}% • BP: ${v.bp || 'N/A'} • Temp: ${v.temperature || 'N/A'}°F`
+            reason: `SpO2: ${v.spo2 || 'N/A'}% • BP: ${v.bp || 'N/A'} • Temp: ${v.temperature ? `${v.temperature}${parseFloat(String(v.temperature)) <= 45 ? '°C' : '°F'}` : 'N/A'}`
           })
         } else if (v.status === 'ABNORMAL') {
           abnormalCount++

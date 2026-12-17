@@ -111,18 +111,18 @@ function AdminNursingContent() {
       const p = adm.patient || {}
       return {
         id: adm.id,
-        patient_id: p.patient_id || `PAT-${adm.patient_id}`,
+        patient_id: p.patient_id || adm.patient_id || `PAT-${adm.id}`,
         full_name: p.full_name || adm.patient_name || 'Inpatient',
-        age: p.age || '--',
-        gender: p.gender || 'Unknown',
-        ward_room: adm.ward_name ? `${adm.ward_name} / Bed ${adm.bed_no || adm.room_no || '1'}` : `Ward General / Bed ${adm.bed_no || '1'}`,
+        age: p.age ?? adm.age ?? '--',
+        gender: p.gender || adm.gender || '--',
+        ward_room: (adm.ward || adm.ward_name) ? `${adm.ward || adm.ward_name} / ${adm.bed_no || adm.room_no || 'Bed 1'}` : `General Ward / ${adm.bed_no || 'Bed 1'}`,
         admission_date: adm.admission_date ? new Date(adm.admission_date).toLocaleDateString() : 'Active',
-        assigned_doctor: adm.doctor_name || adm.admitting_doctor || 'Attending Physician',
-        vital_bp: adm.vitals?.[0]?.blood_pressure || '120/80 mmHg',
-        vital_temp: adm.vitals?.[0]?.temperature ? `${adm.vitals[0].temperature} °C` : '36.8 °C',
-        vital_spo2: adm.vitals?.[0]?.oxygen_saturation ? `${adm.vitals[0].oxygen_saturation}%` : '98%',
-        nursing_status: adm.status === 'ADMITTED' ? 'Active Inpatient' : (adm.status === 'DISCHARGED' ? 'Discharged' : 'Observation'),
-        diagnosis: adm.initial_diagnosis || adm.diagnosis || 'Clinical Observation'
+        assigned_doctor: adm.attending_doctor || adm.doctor_name || adm.admitting_doctor || 'Attending Physician',
+        vital_bp: adm.vitals?.[0]?.blood_pressure || adm.bp || 'Not recorded',
+        vital_temp: adm.vitals?.[0]?.temperature ? `${adm.vitals[0].temperature} °C` : (adm.temperature ? `${adm.temperature} °C` : 'Not recorded'),
+        vital_spo2: adm.vitals?.[0]?.oxygen_saturation ? `${adm.vitals[0].oxygen_saturation}%` : (adm.spo2 ? `${adm.spo2}%` : 'Not recorded'),
+        nursing_status: adm.status === 'ADMITTED' ? 'Active Inpatient' : (adm.status === 'DISCHARGED' ? 'Discharged' : (adm.status || 'Observation')),
+        diagnosis: adm.diagnosis || adm.admission_reason || adm.initial_diagnosis || 'Clinical Observation'
       }
     }).filter((p: any) => {
       if (!searchQuery) return true

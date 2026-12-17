@@ -19,6 +19,7 @@ import HospitalMessagingDashboard from '@/components/HospitalMessagingDashboard'
 import { useUnreadMessagesCount } from '@/lib/useUnreadMessagesCount'
 import HospitalNotificationCenter from '@/components/HospitalNotificationCenter'
 import { executeUniversalPrint } from '@/lib/universalPrint'
+import { parseAttachmentUrls, compressImageFileToDataUrl, stripLargeAttachmentsForRealtime } from '@/lib/attachmentUtils'
 import {
   getPanel,
   autoFlag,
@@ -241,21 +242,19 @@ const getLabUrlPathForFilter = (filter: string): string => {
 }
 
 function getInitialLabFilter(pathname?: string | null): string {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search)
+    const qTab = params.get('tab')
+    if (qTab) return normalizeLabFilter(qTab)
+  }
   let path = pathname
   if (!path && typeof window !== 'undefined') {
     path = window.location.pathname
   }
   if (path) {
     const segments = path.split('/').filter(Boolean)
-    if (segments.length >= 2 && segments[0] === 'lab') {
+    if (segments.length >= 2) {
       return normalizeLabFilter(segments[1])
-    }
-  }
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search)
-    const tabParam = params.get('tab')
-    if (tabParam) {
-      return normalizeLabFilter(tabParam)
     }
   }
   return 'ALL'
@@ -866,7 +865,7 @@ export default function LabDashboardPage() {
     setIsViewingResults(isViewOnly)
 
     // Parse attachments (single URL or JSON array)
-    const initialAttachments = parseAttachments(lab.attachment_url)
+    const initialAttachments = parseAttachmentUrls(lab.attachment_url || lab.attachmentUrl)
     setAttachments(initialAttachments)
 
     // Resolve structured category groups for ONLY requested medical categories
@@ -927,18 +926,20 @@ export default function LabDashboardPage() {
     setSelectedLab(null)
   }
 
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (files && files.length > 0) {
-      Array.from(files).forEach(file => {
-        const reader = new FileReader()
-        reader.onloadend = () => {
-          if (reader.result) {
-            setAttachments(prev => [...prev, reader.result as string])
+      const fileList = Array.from(files)
+      for (const file of fileList) {
+        try {
+          const compressedDataUrl = await compressImageFileToDataUrl(file, 1400, 0.82)
+          if (compressedDataUrl) {
+            setAttachments(prev => [...prev, compressedDataUrl])
           }
+        } catch (err) {
+          console.warn('Lab image compression/read failed:', err)
         }
-        reader.readAsDataURL(file)
-      })
+      }
     }
     e.target.value = ''
   }
@@ -1001,9 +1002,9 @@ export default function LabDashboardPage() {
     const allTests: LISResultItem[] = activeCategoryGroups.flatMap(g => g.tests)
     const filledTests = allTests.filter(t => t.value && t.value.trim())
 
-    // Validation: Require either at least one test value or a summary/note
-    if (filledTests.length === 0 && !resultForm.results_summary.trim()) {
-      alert('⚠️ Laboratory Validation Error:\n\nPlease enter at least one test result value or pathology note before completing.')
+    // Validation: Require at least one test value, a summary/note, OR an uploaded image/scan attachment
+    if (filledTests.length === 0 && !resultForm.results_summary.trim() && attachments.length === 0) {
+      alert('⚠️ Laboratory Validation Error:\n\nPlease enter at least one test result value, pathology note, or attach a lab printout image before completing.')
       return
     }
 
@@ -1087,21 +1088,21 @@ export default function LabDashboardPage() {
         attachment_url: finalAttachmentUrl
       } : l))
 
-      // Broadcast lab results back to Doctor in <1s
+      // Broadcast lab results back to Doctor in <1s (strip bulky base64 so localStorage/SSE never overflow; Doctor fetches full DB record immediately)
       broadcastRealtimeEvent({
         type: HMS_EVENTS.LAB_UPDATED,
         sender: labTechName || 'Laboratory Technologist',
         patientName: selectedLab.patient_name || selectedLab.patientName,
         patientId: selectedLab.patient_id || selectedLab.patientId,
-        message: `Lab results recorded for ${selectedLab.patient_name || selectedLab.patientName} (${selectedLab.test_names})`,
-        data: {
+        message: `Lab results recorded for ${selectedLab.patient_name || selectedLab.patientName} (${selectedLab.test_names})${attachments.length > 0 ? ` — ${attachments.length} attachment(s)` : ''}`,
+        data: stripLargeAttachmentsForRealtime({
           ...selectedLab,
           ...updated,
           status: 'Completed',
           results_summary: finalSummary,
           test_prices_json: JSON.stringify(allFlaggedTests),
           attachment_url: finalAttachmentUrl
-        }
+        })
       })
       playRealtimeSound('success')
 
@@ -1577,7 +1578,7 @@ export default function LabDashboardPage() {
                         className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
                       >
                         <User className="w-4 h-4 text-[#061B3A] group-hover:text-[#F50078] shrink-0 transition-colors" />
-                        <span>Change Profile</span>
+                        <span>Edit Profile</span>
                       </button>
                       <button
                         type="button"

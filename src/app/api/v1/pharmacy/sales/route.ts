@@ -149,6 +149,9 @@ export async function POST(request: NextRequest) {
       discount = 0,
       tax = 0,
       total_amount,
+      paid_amount,
+      is_debt = false,
+      due_date,
       payment_method = 'Cash',
       payment_status = 'Paid',
       status = 'Paid',
@@ -285,10 +288,13 @@ export async function POST(request: NextRequest) {
             })
           }
           if (!batchUsed) {
+            const todayIso = new Date().toISOString().split('T')[0]
             batchUsed = await tx.medicineBatch.findFirst({
               where: {
                 medicine_name: medicine.name,
-                quantity: { gt: 0 }
+                quantity: { gt: 0 },
+                expiry_date: { gt: todayIso },
+                status: { not: 'Expired' }
               },
               orderBy: { expiry_date: 'asc' }
             })
@@ -322,11 +328,12 @@ export async function POST(request: NextRequest) {
             }
           })
 
-          // Generate alert if stock is now depleted or low
+          // Generate alert if stock is now depleted or low (collision-free alert_id for multi-item carts)
+          const uniqueAlertSuffix = `${Date.now().toString().slice(-6)}-${medicine.id}-${Math.floor(Math.random() * 900 + 100)}`
           if (newQty <= 0) {
             await tx.pharmacyAlert.create({
               data: {
-                alert_id: `ALT-${Date.now().toString().slice(-5)}`,
+                alert_id: `ALT-${uniqueAlertSuffix}`,
                 alert_type: 'OUT_OF_STOCK',
                 medicine_name: medicine.name,
                 message: `${medicine.name} is now OUT OF STOCK (0 units remaining).`,
@@ -336,7 +343,7 @@ export async function POST(request: NextRequest) {
           } else if (newQty <= (medicine.min_threshold || 20)) {
             await tx.pharmacyAlert.create({
               data: {
-                alert_id: `ALT-${Date.now().toString().slice(-5)}`,
+                alert_id: `ALT-${uniqueAlertSuffix}`,
                 alert_type: 'LOW_STOCK',
                 medicine_name: medicine.name,
                 message: `${medicine.name} stock is LOW (${newQty} units remaining).`,
@@ -347,41 +354,74 @@ export async function POST(request: NextRequest) {
         }
       }
 
-      // 2. Prepare structured metadata
+      // 2. Prepare structured metadata (supports both Paid POS sales and Registered Customer Credit/Debt sales)
+      const totalNum = Number(total_amount !== undefined ? total_amount : (Number(subtotal || 0) - Number(discount || 0) + Number(tax || 0)))
+      const isCreditSale =
+        Boolean(is_debt) ||
+        payment_method === 'Credit / Debt' ||
+        payment_method === 'Credit / Account' ||
+        payment_method === 'Debt'
+
+      if (isCreditSale && finalCustomerType !== 'REGISTERED') {
+        throw new Response(
+          JSON.stringify({ error: 'Credit / Debt (Dayn) sales are only allowed for Registered customers.' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+
+      const upfrontPaid = isCreditSale
+        ? Math.min(totalNum, Math.max(0, Number(paid_amount || 0)))
+        : totalNum
+      const remainingDebt = isCreditSale
+        ? Math.max(0, Number((totalNum - upfrontPaid).toFixed(2)))
+        : 0
+      const isActualDebt = isCreditSale && remainingDebt > 0
+      const defaultDueDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
+      const resolvedDueDate = (due_date && String(due_date).trim()) || defaultDueDate
+      const finalStatus = isActualDebt
+        ? (upfrontPaid > 0 ? 'Partially Paid' : 'Unpaid')
+        : (payment_status || status || 'Paid')
+      const finalPaymentMethod = isActualDebt ? 'Credit / Debt' : (payment_method || 'Cash')
+
       const saleMeta = {
         customer_type: finalCustomerType,
         customer_name: buyerName,
         customer_id: buyerId,
         customer_phone: customer_phone || 'N/A',
+        phone: customer_phone || 'N/A',
         customer_address: customer_address || 'N/A',
         customer_gender: customer_gender || '',
         cashier: seller,
         items: items,
         discount: Number(discount) || 0,
         tax: Number(tax) || 0,
-        notes: notes || `POS Sale by ${seller}`
+        total_amount: totalNum,
+        paid_amount: upfrontPaid,
+        remaining_balance: remainingDebt,
+        is_debt: isActualDebt,
+        debt_issued: isActualDebt,
+        due_date: isActualDebt ? resolvedDueDate : undefined,
+        notes: notes || (isActualDebt ? `POS Credit/Debt (Dayn) sale by ${seller}` : `POS Sale by ${seller}`)
       }
 
-      const totalNum = Number(total_amount !== undefined ? total_amount : (Number(subtotal || 0) - Number(discount || 0) + Number(tax || 0)))
-
-      // 3. Create official Payment Record
+      // 3. Create official Payment / Debt Record
       const payment = await tx.payment.create({
         data: {
           patient_name: buyerName,
           patient_id: buyerId,
           doctor_name: seller,
           department: 'Pharmacy',
-          invoice_no: invoiceNo,
-          service_type: 'POS_SALE',
+          invoice_no: isActualDebt ? invoiceNo.replace(/^INV-POS-/, 'DEBT-POS-') : invoiceNo,
+          service_type: isActualDebt ? 'PHARMACY_DEBT' : 'POS_SALE',
           services_summary: items.map((i: any) => `${i.name || i.medicine_name} (x${i.quantity || 1})`).join(', ').slice(0, 490),
           items_json: JSON.stringify(saleMeta),
           amount: totalNum,
-          subtotal: Number(subtotal || totalNum),
+          subtotal: isActualDebt ? upfrontPaid : Number(subtotal || totalNum),
           discount: Number(discount) || 0,
           tax: Number(tax) || 0,
-          payment_method: payment_method || 'Cash',
-          status: payment_status || status || 'Paid',
-          receipt_no: invoiceNo,
+          payment_method: finalPaymentMethod,
+          status: finalStatus,
+          receipt_no: isActualDebt ? invoiceNo.replace(/^INV-POS-/, 'DEBT-POS-') : invoiceNo,
           created_by_id: currentUser.id,
           received_by_id: currentUser.id,
           received_by_name: seller,
@@ -389,7 +429,32 @@ export async function POST(request: NextRequest) {
         }
       })
 
-      return { payment, invoiceNo, buyerName, buyerId, seller, totalNum }
+      // Only log cash/paid finance transaction for money actually received today (never log unpaid debt as cash revenue)
+      const cashReceivedNow = isActualDebt ? upfrontPaid : totalNum
+      if (cashReceivedNow > 0) {
+        await tx.financeTransaction.create({
+          data: {
+            transaction_no: `TXN-POS-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`,
+            patient_id: buyerId || null,
+            patient_name: buyerName,
+            type: 'PAYMENT_RECEIVED',
+            action_performed: isActualDebt
+              ? `Pharmacy POS Partial Down-Payment ($${cashReceivedNow.toFixed(2)} of $${totalNum.toFixed(2)})`
+              : `Pharmacy OTC/POS Sale ($${totalNum.toFixed(2)})`,
+            reference_no: payment.invoice_no || invoiceNo,
+            debit: cashReceivedNow,
+            credit: 0,
+            net_amount: cashReceivedNow,
+            payment_method: payment_method === 'Credit / Debt' ? 'Cash' : (payment_method || 'Cash'),
+            staff_name: seller,
+            staff_role: 'PHARMACIST',
+            department: 'Pharmacy',
+            notes: `${(payment.services_summary || 'Pharmacy POS Sale').slice(0, 240)} [${payment.invoice_no || invoiceNo}]`
+          }
+        }).catch(() => {})
+      }
+
+      return { payment, invoiceNo: payment.invoice_no || invoiceNo, buyerName, buyerId, seller, totalNum, isActualDebt, upfrontPaid, remainingDebt }
     })
 
     return NextResponse.json({

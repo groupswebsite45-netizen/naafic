@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react'
 import UniversalPrintModal from '@/components/printing/UniversalPrintModal'
 import { printPharmacyReceiptPure } from '@/lib/pharmacyReceiptPrint'
+import { fetchAndPrintPatientTakeHomePacket } from '@/lib/patientTakeHomePrint'
 import { Receipt, Check, CreditCard, Clock, Pill, AlertTriangle, Printer, FileText, History, X, CheckCircle2 } from 'lucide-react'
 
 interface PrescriptionBillingModalProps {
@@ -71,7 +72,7 @@ export default function PrescriptionBillingModal({
     const dispensedAmt = Number(rx.dispensed_amount !== undefined ? rx.dispensed_amount : items.reduce((s: number, it: any) => s + ((it.dispensed_quantity || 0) * (it.unit_price || 0)), 0))
     const remainingAmt = Number(rx.remaining_amount !== undefined ? rx.remaining_amount : items.reduce((s: number, it: any) => s + (Math.max(0, it.quantity - (it.dispensed_quantity || 0)) * (it.unit_price || 0)), 0))
 
-    const isPrePaid = Boolean((rx.payment_status || '').toUpperCase() === 'PAID' || rx.reception_verified || rx.reception_stamped || rx.status === 'Active Medication' || rx.status === 'Completed')
+    const isPrePaid = Boolean((rx.payment_status || '').toUpperCase() === 'PAID')
 
     const rawPaid = Number(rx.paid_amount !== undefined ? rx.paid_amount : 0)
     const paidAmt = isPrePaid && rawPaid <= 0 ? dispensedAmt : (rawPaid > 0 ? rawPaid : dispensedAmt)
@@ -129,6 +130,8 @@ export default function PrescriptionBillingModal({
     return []
   }, [prescription, pharmacyPaymentsList])
 
+  const [showPrintModal, setShowPrintModal] = useState(false)
+
   if (!prescription) return null
 
   const rx = prescription
@@ -146,8 +149,6 @@ export default function PrescriptionBillingModal({
   const progressPct = prescribedUnits > 0 ? Math.min(100, Math.round((dispensedUnits / prescribedUnits) * 100)) : 0
   const isDispenseCompleted = prescribedUnits > 0 && dispensedUnits >= prescribedUnits
   const isPartialDispensed = dispensedUnits > 0 && dispensedUnits < prescribedUnits
-
-  const [showPrintModal, setShowPrintModal] = useState(false)
 
   const generatePrintableContentHtml = () => {
     return `
@@ -710,6 +711,21 @@ export default function PrescriptionBillingModal({
             >
               <History className="w-3.5 h-3.5" />
               <span>Payment History</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => fetchAndPrintPatientTakeHomePacket({
+                patientId: rx.patient_id,
+                patientName: rx.patient_name,
+                prescriptionId: rx.id,
+                fallbackRx: rx
+              })}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold shadow-2xs flex items-center gap-1.5 cursor-pointer transition-colors"
+              title="Print patient take-home packet: Doctor Prescription + Lab Results + Radiology Report"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print Rx + Lab + Rad</span>
             </button>
           </div>
 

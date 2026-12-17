@@ -29,7 +29,11 @@ import {
   PatientType
 } from '@/types'
 import { cleanScanType } from '@/lib/roleUtils'
+import { parseAttachmentUrls, isPdfAttachment } from '@/lib/attachmentUtils'
+import { fetchAndPrintPatientTakeHomePacket } from '@/lib/patientTakeHomePrint'
 import CompleteMedicalRecordModal from '@/components/CompleteMedicalRecordModal'
+import UserProfileSettingsModal from '@/components/UserProfileSettingsModal'
+import DoctorAvailabilityModal, { DoctorAvailabilityState } from '@/components/doctor/DoctorAvailabilityModal'
 import HospitalMessagingDashboard from '@/components/HospitalMessagingDashboard'
 import { useUnreadMessagesCount } from '@/lib/useUnreadMessagesCount'
 import { validatePrescription, validateClinicalNote, validateSelect, validatePatientName, validatePatientId, validateQuantity, validateNonNumericText, validateText, validatePhone, blockNumberKeyDown, sanitizeNameInput, blockNonIntegerKeyDown, sanitizeIntegerInput } from '@/lib/validation'
@@ -167,7 +171,7 @@ const normalizeDoctorMenu = (raw: string | null | undefined): string => {
   if (clean === 'results' || clean === 'diagnostic-results') return 'results'
   if (clean === 'prescriptions' || clean === 'prescription') return 'prescriptions'
   if (clean === 'records' || clean === 'medical-records') return 'records'
-  if (clean === 'reports') return 'reports'
+  if (clean === 'reports') return 'dashboard'
   if (clean === 'notifications' || clean === 'notification' || clean === 'alerts' || clean === 'alert') return 'notifications'
   if (clean === 'messages') return 'messages'
   if (clean === 'settings') return 'settings'
@@ -182,21 +186,19 @@ const getDoctorUrlPathForMenu = (menu: string): string => {
 }
 
 function getInitialDoctorMenu(pathname?: string | null): string {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search)
+    const qTab = params.get('menu') || params.get('tab')
+    if (qTab) return normalizeDoctorMenu(qTab)
+  }
   let path = pathname
   if (!path && typeof window !== 'undefined') {
     path = window.location.pathname
   }
   if (path) {
     const segments = path.split('/').filter(Boolean)
-    if (segments.length >= 2 && segments[0] === 'doctor') {
+    if (segments.length >= 2) {
       return normalizeDoctorMenu(segments[1])
-    }
-  }
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search)
-    const tabParam = params.get('tab')
-    if (tabParam) {
-      return normalizeDoctorMenu(tabParam)
     }
   }
   return 'dashboard'
@@ -442,6 +444,35 @@ export default function DoctorDashboardPage() {
   // Profile & Password State
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [showProfileEditModal, setShowProfileEditModal] = useState(false)
+  const [showAvailabilityModal, setShowAvailabilityModal] = useState(false)
+  const [doctorAvailability, setDoctorAvailability] = useState<DoctorAvailabilityState>({
+    is_available: true,
+    available_slots: [],
+    unavailable_note: '',
+  })
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+    let active = true
+    const token = getTabToken()
+    fetch('/api/v1/doctor/availability', {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!active || !data) return
+        setDoctorAvailability({
+          is_available: Boolean(data.is_available),
+          available_slots: Array.isArray(data.available_slots) ? data.available_slots : [],
+          unavailable_note: String(data.unavailable_note || ''),
+        })
+      })
+      .catch(() => {})
+    return () => {
+      active = false
+    }
+  }, [isAuthenticated])
+  const [profileModalTab, setProfileModalTab] = useState<'profile' | 'password'>('profile')
   const [showChangePasswordModal, setShowChangePasswordModal] = useState(false)
   const [changePasswordForm, setChangePasswordForm] = useState({
     newPassword: '',
@@ -938,7 +969,7 @@ export default function DoctorDashboardPage() {
         setToastMessage(`🚨 URGENT ALERT from ${event.sender}: ${event.message}`)
         setTimeout(() => setToastMessage(''), 7000)
         loadChatMessages(activeChatDept)
-      } else if (event.type === HMS_EVENTS.LAB_UPDATED) {
+      } else if (event.type === HMS_EVENTS.LAB_UPDATED || event.type === HMS_EVENTS.RADIOLOGY_UPDATED) {
         playRealtimeSound('call')
         setToastMessage(`🧪 Diagnostics Update: ${event.message || 'Lab/Radiology results updated!'}`)
         setTimeout(() => setToastMessage(''), 6000)
@@ -946,10 +977,18 @@ export default function DoctorDashboardPage() {
           const currentPId = String(consultationPatient.patientId || consultationPatient.patient_id || '').trim()
           const eventPId = String(event.data.patient_id || event.data.patientId || event.patientId || '').trim()
           if (currentPId && eventPId && currentPId === eventPId) {
-            if (event.data.scan_type || event.data.scanType || event.data.body_part) {
-              setDispatchedRadOrder(event.data)
+            if (event.type === HMS_EVENTS.RADIOLOGY_UPDATED || event.data.scan_type || event.data.scanType || event.data.body_part) {
+              setDispatchedRadOrder(prev => ({
+                ...(prev || {}),
+                ...event.data,
+                attachment_url: event.data.attachment_url || event.data.attachmentUrl || prev?.attachment_url || prev?.attachmentUrl || null
+              }))
             } else {
-              setDispatchedLabOrder(event.data)
+              setDispatchedLabOrder(prev => ({
+                ...(prev || {}),
+                ...event.data,
+                attachment_url: event.data.attachment_url || event.data.attachmentUrl || prev?.attachment_url || prev?.attachmentUrl || null
+              }))
             }
           }
         }
@@ -1215,14 +1254,14 @@ export default function DoctorDashboardPage() {
     })
 
     medicalNotesList.forEach(n => {
-      if (isDoctorMatch(n.doctor_name || (n as any).doctorName, (n as any).doctor_id)) {
+      if (isDoctorMatch(n.doctor_name || (n as any).doctorName, (n as any).doctor_id ?? (n as any).created_by_id)) {
         if (n.patient_id) myPatIdentifiers.add(String(n.patient_id).trim().toLowerCase())
         if (n.patient_name) myPatIdentifiers.add(n.patient_name.trim().toLowerCase())
       }
     })
 
     prescriptionsList.forEach(p => {
-      if (isDoctorMatch(p.doctor_name || (p as any).doctorName, (p as any).doctor_id)) {
+      if (isDoctorMatch(p.doctor_name || (p as any).doctorName, (p as any).doctor_id ?? (p as any).created_by_id)) {
         if (p.patient_id) myPatIdentifiers.add(String(p.patient_id).trim().toLowerCase())
         if (p.patient_name) myPatIdentifiers.add(p.patient_name.trim().toLowerCase())
       }
@@ -1566,8 +1605,9 @@ export default function DoctorDashboardPage() {
       return { hasOrders: false, allCompleted: false, pendingLabs: 0, pendingRads: 0, totalOrdered: 0, patLabs, patRads }
     }
 
-    const pendingLabsCount = patLabs.filter(l => l.status !== 'Completed' && !l.results_summary).length
-    const pendingRadsCount = patRads.filter(r => r.status !== 'Completed' && !r.findings && !r.impression).length
+    const isDiagFinishedStatus = (st?: string | null) => ['completed', 'prescribed', 'archived', 'cancelled', 'results ready'].includes(String(st || '').toLowerCase().trim())
+    const pendingLabsCount = patLabs.filter(l => !isDiagFinishedStatus(l.status) && !l.results_summary).length
+    const pendingRadsCount = patRads.filter(r => !isDiagFinishedStatus(r.status) && !r.findings && !r.impression).length
 
     // All orders for this patient are completed if there are orders and 0 pending
     const allCompleted = totalOrdered > 0 && pendingLabsCount === 0 && pendingRadsCount === 0
@@ -1588,8 +1628,39 @@ export default function DoctorDashboardPage() {
   // Combined Diagnostic Results (Laboratory & Radiology) - ONE ROW PER PATIENT
   // Accurately aggregates all laboratory tests and radiology imaging investigations for each patient
   const diagnosticResultsList = useMemo(() => {
-    const validLabs = pendingLabs.filter(l => l && l.status !== 'Archived' && l.status !== 'Cancelled' && isDoctorMatch(l.doctor_name || l.doctorName, (l as any).doctor_id))
-    const validRads = pendingRadiologyScans.filter(r => r && r.status !== 'Archived' && r.status !== 'Cancelled' && isDoctorMatch(r.doctor_name || r.doctorName, (r as any).doctor_id))
+    const isClosedDiagStatus = (st?: string | null) => {
+      const s = String(st || '').toLowerCase().trim()
+      return s === 'archived' || s === 'cancelled' || s === 'prescribed'
+    }
+    const isSupersededByPrescription = (rec: any) => {
+      const pId = String(rec?.patient_id || rec?.patientId || '').trim().toLowerCase()
+      const pName = String(rec?.patient_name || rec?.patientName || '').trim().toLowerCase()
+      const cleanPid = pId.replace(/[^a-z0-9]/g, '')
+      const orderTs = rec?.created_at ? new Date(rec.created_at).getTime() : 0
+      const orderStatus = String(rec?.status || '').toLowerCase().trim()
+      const hasResult = orderStatus === 'completed' || orderStatus === 'results ready' || Boolean(rec?.results_summary || rec?.findings || rec?.impression)
+      if (!hasResult) return false
+
+      // If doctor just prescribed this patient in the current session, clear immediately
+      if (prescribedPatientKeys.length > 0 && ((pId && prescribedPatientKeys.includes(pId)) || (cleanPid && prescribedPatientKeys.includes(cleanPid)) || (pName && prescribedPatientKeys.includes(pName)))) {
+        return true
+      }
+
+      // If a real DB prescription exists for this patient created at/after this diagnostic order, it has moved to Prescriptions!
+      return prescriptionsList.some((rx: any) => {
+        const rxStatus = String(rx?.status || '').toLowerCase().trim()
+        if (rxStatus === 'cancelled') return false
+        const rxPid = String(rx?.patient_id || rx?.patientId || '').trim().toLowerCase()
+        const rxPname = String(rx?.patient_name || rx?.patientName || '').trim().toLowerCase()
+        const matchesPat = (pId && rxPid && (rxPid === pId || rxPid.replace(/[^a-z0-9]/g, '') === cleanPid)) || (pName && rxPname && rxPname === pName)
+        if (!matchesPat) return false
+        const rxTs = rx?.created_at ? new Date(rx.created_at).getTime() : 0
+        return orderTs <= 0 || rxTs >= (orderTs - 5000)
+      })
+    }
+
+    const validLabs = pendingLabs.filter(l => l && !isClosedDiagStatus(l.status) && !isSupersededByPrescription(l) && isDoctorMatch(l.doctor_name || l.doctorName, (l as any).doctor_id ?? (l as any).created_by_id))
+    const validRads = pendingRadiologyScans.filter(r => r && !isClosedDiagStatus(r.status) && !isSupersededByPrescription(r) && isDoctorMatch(r.doctor_name || r.doctorName, (r as any).doctor_id ?? (r as any).created_by_id))
 
     const patientMap = new Map<string, any>()
 
@@ -1663,7 +1734,13 @@ export default function DoctorDashboardPage() {
         const labPerformer = p.labs.map((l: any) => l.performed_by || l.performedBy).filter(Boolean)[0] || 'Laboratory Technician'
         const radPerformer = p.rads.map((r: any) => r.performed_by || r.performedBy).filter(Boolean)[0] || 'Consultant Radiologist'
 
-        const attachmentUrl = p.rads.find((r: any) => r.attachment_url || r.attachmentUrl)?.attachment_url || null
+        const labAttachments = p.labs.flatMap((l: any) => parseAttachmentUrls(l.attachment_url || l.attachmentUrl))
+        const radAttachments = p.rads.flatMap((r: any) => parseAttachmentUrls(r.attachment_url || r.attachmentUrl))
+        const totalAttachmentsCount = labAttachments.length + radAttachments.length
+        const attachmentUrl =
+          p.rads.find((r: any) => parseAttachmentUrls(r.attachment_url || r.attachmentUrl).length > 0)?.attachment_url ||
+          p.labs.find((l: any) => parseAttachmentUrls(l.attachment_url || l.attachmentUrl).length > 0)?.attachment_url ||
+          null
 
         // Check if results are completed or have findings
         const hasCompletedLab = p.labs.some((l: any) => l.status === 'Completed' || Boolean(l.results_summary))
@@ -1713,12 +1790,28 @@ export default function DoctorDashboardPage() {
           lab_performed_by: labPerformer,
           rad_performed_by: radPerformer,
           attachment_url: attachmentUrl,
+          lab_attachments: labAttachments,
+          rad_attachments: radAttachments,
+          total_attachments_count: totalAttachmentsCount,
           labs: p.labs,
           rads: p.rads,
           raw: p.labs[0] || p.rads[0]
         }
       })
-  }, [pendingLabs, pendingRadiologyScans, doctorName])
+  }, [pendingLabs, pendingRadiologyScans, prescriptionsList, prescribedPatientKeys, doctorName, isDoctorMatch])
+
+  // Keep open Diagnostic Results modal synced with latest Lab/Radiology records (including newly arrived images)
+  useEffect(() => {
+    if (!selectedResultModal) return
+    const updated = diagnosticResultsList.find(
+      item =>
+        (selectedResultModal.patient_id && item.patient_id === selectedResultModal.patient_id) ||
+        (selectedResultModal.id && item.id === selectedResultModal.id)
+    )
+    if (updated && updated !== selectedResultModal) {
+      setSelectedResultModal(updated)
+    }
+  }, [diagnosticResultsList])
 
 
   const filteredDiagnosticResults = useMemo(() => {
@@ -1795,12 +1888,12 @@ export default function DoctorDashboardPage() {
     } else if (inProgressFilterTab === 'LAB_PENDING') {
       list = list.filter(p => {
         const patId = p.patientId || p.patient_id || ''
-        return pendingLabs.some(l => (l.patient_id === patId || l.patientId === patId) && l.status !== 'Completed')
+        return pendingLabs.some(l => (l.patient_id === patId || l.patientId === patId) && !['completed', 'prescribed', 'archived', 'cancelled'].includes(String(l.status || '').toLowerCase()))
       })
     } else if (inProgressFilterTab === 'RAD_PENDING') {
       list = list.filter(p => {
         const patId = p.patientId || p.patient_id || ''
-        return pendingRadiologyScans.some(r => (r.patient_id === patId || r.patientId === patId) && r.status !== 'Completed')
+        return pendingRadiologyScans.some(r => (r.patient_id === patId || r.patientId === patId) && !['completed', 'prescribed', 'archived', 'cancelled'].includes(String(r.status || '').toLowerCase()))
       })
     }
     const q = inProgressSearchQuery.toLowerCase().trim()
@@ -1823,11 +1916,11 @@ export default function DoctorDashboardPage() {
     const inRoom = inProgressPatientsList.filter(p => p.status === 'In Room' || p.status === 'In Consultation' || p.status === 'Called').length
     const labPending = inProgressPatientsList.filter(p => {
       const patId = p.patientId || p.patient_id || ''
-      return pendingLabs.some(l => (l.patient_id === patId || l.patientId === patId) && l.status !== 'Completed')
+      return pendingLabs.some(l => (l.patient_id === patId || l.patientId === patId) && !['completed', 'prescribed', 'archived', 'cancelled'].includes(String(l.status || '').toLowerCase()))
     }).length
     const radPending = inProgressPatientsList.filter(p => {
       const patId = p.patientId || p.patient_id || ''
-      return pendingRadiologyScans.some(r => (r.patient_id === patId || r.patientId === patId) && r.status !== 'Completed')
+      return pendingRadiologyScans.some(r => (r.patient_id === patId || r.patientId === patId) && !['completed', 'prescribed', 'archived', 'cancelled'].includes(String(r.status || '').toLowerCase()))
     }).length
     return { ALL: inProgressPatientsList.length, IN_ROOM: inRoom, LAB_PENDING: labPending, RAD_PENDING: radPending }
   }, [inProgressPatientsList, pendingLabs, pendingRadiologyScans])
@@ -2002,7 +2095,7 @@ export default function DoctorDashboardPage() {
           <div class="header">
             <h2>NAAFIC SPECIALIST HOSPITAL</h2>
             <p>Official Medical Prescription • Clinical Pharmacy Dispensary</p>
-            <p style="font-size: 10px; color: #94a3b8;">Mogadishu, Somalia • Verified Clinical Record</p>
+            <p style="font-size: 10px; color: #94a3b8;">Abudwak, Somalia • Verified Clinical Record</p>
           </div>
           <div class="meta-grid">
             <div class="meta-card">
@@ -2108,7 +2201,7 @@ export default function DoctorDashboardPage() {
 
   // Medical Records Directory filtering & pagination: Strictly notes created by this doctor
   const myDoctorNotes = useMemo(() => {
-    return medicalNotesList.filter(n => isDoctorMatch(n.doctor_name || (n as any).doctorName, (n as any).doctor_id))
+    return medicalNotesList.filter(n => isDoctorMatch(n.doctor_name || (n as any).doctorName, (n as any).doctor_id ?? (n as any).created_by_id))
   }, [medicalNotesList, isDoctorMatch])
 
   const filteredRecords = useMemo(() => {
@@ -2357,7 +2450,6 @@ export default function DoctorDashboardPage() {
     { id: 'in_progress', label: 'In Progress', badge: `${inProgressPatientsList.length || 0}`, icon: 'M13 10V3L4 14h7v7l9-11h-7z' },
     { id: 'prescriptions', label: 'Prescriptions', icon: 'M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z' },
     { id: 'records', label: 'Medical Records', icon: 'M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253' },
-    { id: 'reports', label: 'Reports', icon: 'M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z' },
     { id: 'profile', label: 'Profile', icon: 'M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z' },
     { id: 'settings', label: 'Settings', icon: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z' }
   ]
@@ -2922,6 +3014,7 @@ export default function DoctorDashboardPage() {
       const newLab = await doctorService.createLabRequest({
         patientName: pName,
         patientId: pId,
+        doctorName: doctorName || user?.full_name || undefined,
         testNames: tNames,
         urgency: consultationForm.labUrgency || 'Normal',
         notes: consultationForm.labNotes || null,
@@ -3256,6 +3349,7 @@ export default function DoctorDashboardPage() {
           const newLab = await doctorService.createLabRequest({
             patientName: pName,
             patientId: pId,
+            doctorName: doctorName || user?.full_name || undefined,
             testNames: consultationForm.labTestNames.trim(),
             urgency: consultationForm.labUrgency || 'Normal',
             notes: consultationForm.labNotes || null,
@@ -3418,7 +3512,7 @@ export default function DoctorDashboardPage() {
           sender: `${doctorName || 'Attending Doctor'} (Doctor)`,
           patientName: pName,
           patientId: safePId,
-          message: `New prescription created for ${pName} — ${items.length} medicine(s). Pending payment at Reception.`
+          message: `New prescription created for ${pName} — ${items.length} medicine(s). Pending payment at Pharmacy.`
         })
 
         broadcastRealtimeEvent({
@@ -3682,7 +3776,7 @@ export default function DoctorDashboardPage() {
           sender: `${doctorName || 'Attending Doctor'} (Doctor)`,
           patientName: pName,
           patientId: safePId2,
-          message: `New prescription created for ${pName} — ${items.length} medicine(s). Pending payment at Reception.`
+          message: `New prescription created for ${pName} — ${items.length} medicine(s). Pending payment at Pharmacy.`
         })
 
         // Track prescribed patient keys to clear them from Diagnostic Results view (Doctor side only)
@@ -3733,17 +3827,20 @@ export default function DoctorDashboardPage() {
             (pName && rName && rName === String(pName).toLowerCase().trim())
         }
 
-        const patLabs = pendingLabs.filter(isMatchLab)
-        const patRads = pendingRadiologyScans.filter(isMatchRad)
+        const isCompletedLab = (l: any) => (l.status || '').toLowerCase() === 'completed' || Boolean(l.results_summary || l.resultsSummary)
+        const isCompletedRad = (r: any) => (r.status || '').toLowerCase() === 'completed' || Boolean(r.findings || r.impression)
+
+        const patLabs = pendingLabs.filter(l => isMatchLab(l) && isCompletedLab(l))
+        const patRads = pendingRadiologyScans.filter(r => isMatchRad(r) && isCompletedRad(r))
 
         await Promise.all([
           ...patLabs.map(l => doctorService.updateLabRequest(l.id, { status: 'Prescribed' }).catch(() => { })),
           ...patRads.map(r => doctorService.updateRadiologyRequest(r.id, { status: 'Prescribed' }).catch(() => { }))
         ])
 
-        // Update entries in local state
-        setPendingLabs(prev => prev.map(l => isMatchLab(l) ? { ...l, status: 'Prescribed' } : l))
-        setPendingRadiologyScans(prev => prev.map(r => isMatchRad(r) ? { ...r, status: 'Prescribed' } : r))
+        // Update only completed entries in local state (never drop pending/unpaid orders from Lab/Radiology)
+        setPendingLabs(prev => prev.map(l => (isMatchLab(l) && isCompletedLab(l)) ? { ...l, status: 'Prescribed' } : l))
+        setPendingRadiologyScans(prev => prev.map(r => (isMatchRad(r) && isCompletedRad(r)) ? { ...r, status: 'Prescribed' } : r))
       }
 
       // 2. Build comprehensive dossier JSON for Medical Records
@@ -3931,6 +4028,7 @@ export default function DoctorDashboardPage() {
         const newLab = await doctorService.createLabRequest({
           patientName: pName,
           patientId: pId,
+          doctorName: doctorName || user?.full_name || undefined,
           testNames: moreCheckLabTests.trim(),
           urgency: moreCheckLabUrgency || 'Normal',
           notes: moreCheckLabNotes || null,
@@ -4011,6 +4109,7 @@ export default function DoctorDashboardPage() {
           const newLab = await doctorService.createLabRequest({
             patientName: pName,
             patientId: pId,
+            doctorName: doctorName || user?.full_name || undefined,
             testNames: consultationForm.labTestNames,
             urgency: consultationForm.labUrgency || 'Normal',
             notes: consultationForm.labNotes || null,
@@ -4515,8 +4614,7 @@ export default function DoctorDashboardPage() {
                 {[
                   { id: 'results', label: 'Diagnostic Results', badge: `${diagnosticResultsList.length || 0}`, Icon: ClipboardList },
                   { id: 'prescriptions', label: 'Prescriptions', badge: `${myPrescriptionsList.length || 0}`, Icon: Pill },
-                  { id: 'records', label: 'Medical Records', Icon: BookOpen },
-                  { id: 'reports', label: 'Clinical Reports', Icon: BarChart3 }
+                  { id: 'records', label: 'Medical Records', Icon: BookOpen }
                 ].map(item => {
                   const isSelected = activeMenu === item.id
                   const NavIcon = item.Icon
@@ -4644,13 +4742,14 @@ export default function DoctorDashboardPage() {
           <div className="relative z-10 p-3.5 border-t border-white/10 bg-[#041229]/90 space-y-2.5 shrink-0">
             <div
               onClick={() => {
-                setActiveMenu('profile')
+                setProfileModalTab('profile')
+                setShowProfileEditModal(true)
                 setSidebarOpen(false)
               }}
               className={`flex items-center gap-2.5 p-2 rounded-2xl bg-white/5 hover:bg-white/10 border border-white/10 cursor-pointer transition-all group ${
                 sidebarCollapsed ? 'lg:justify-center lg:p-1.5' : ''
               }`}
-              title="View Doctor Profile"
+              title="Edit Profile"
             >
               <div className="ring-2 ring-[#F50078]/60 rounded-full shrink-0">
                 <UserAvatar
@@ -4795,6 +4894,28 @@ export default function DoctorDashboardPage() {
                 }}
               />
 
+              <button
+                type="button"
+                onClick={() => setShowAvailabilityModal(true)}
+                title="Manage Online Booking Availability (ON/OFF & Time Slots)"
+                className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
+                  doctorAvailability.is_available
+                    ? 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border-emerald-400/35'
+                    : 'bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border-rose-400/35'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    doctorAvailability.is_available ? 'bg-emerald-400 animate-pulse' : 'bg-rose-400'
+                  }`}
+                />
+                <span>
+                  {doctorAvailability.is_available
+                    ? `Booking ON${doctorAvailability.available_slots.length ? ` (${doctorAvailability.available_slots.length})` : ''}`
+                    : 'Booking OFF'}
+                </span>
+              </button>
+
               <div className="hidden sm:block h-6 w-px bg-white/15 mx-0.5" />
 
               {/* User Profile Pill & Dropdown */}
@@ -4841,27 +4962,37 @@ export default function DoctorDashboardPage() {
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveMenu('profile')
+                        setProfileModalTab('profile')
                         setShowProfileMenu(false)
+                        setShowProfileEditModal(true)
                       }}
                       className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
                     >
                       <User className="w-4 h-4 text-[#061B3A] group-hover:text-[#F50078] transition-colors" />
-                      <span>Doctor Profile</span>
+                      <span>Edit Profile</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => {
-                        setChangePasswordForm({ newPassword: '', confirmPassword: '' })
-                        setPasswordError('')
-                        setPasswordSuccess('')
+                        setProfileModalTab('password')
                         setShowProfileMenu(false)
-                        setShowChangePasswordModal(true)
+                        setShowProfileEditModal(true)
                       }}
                       className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors"
                     >
                       <KeyRound className="w-4 h-4 text-[#F50078]" />
                       <span>Change Password</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowProfileMenu(false)
+                        setShowAvailabilityModal(true)
+                      }}
+                      className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
+                    >
+                      <Clock className="w-4 h-4 text-[#061B3A] group-hover:text-[#F50078] transition-colors" />
+                      <span>My Booking Availability</span>
                     </button>
                     <div className="border-t border-[#061B3A]/10 my-1.5" />
                     <button
@@ -6040,26 +6171,41 @@ export default function DoctorDashboardPage() {
                                       <p className="text-slate-800 font-medium text-xs leading-snug whitespace-pre-wrap">{lab.results_summary}</p>
                                     )}
 
-                                    {lab.attachment_url && (
-                                      <div className="pt-2 border-t border-purple-200/70 flex items-center gap-2.5">
-                                        <img
-                                          src={lab.attachment_url}
-                                          alt="Scan"
-                                          onClick={() => setZoomedDoctorLabImage(lab.attachment_url || null)}
-                                          className="w-10 h-10 sm:w-12 sm:h-12 rounded-lg object-cover border border-slate-300 cursor-pointer shrink-0"
-                                        />
-                                        <div className="min-w-0">
-                                          <p className="font-bold text-slate-900 text-[11px] truncate">📷 Machine Printout / Scan</p>
-                                          <button
-                                            type="button"
-                                            onClick={() => setZoomedDoctorLabImage(lab.attachment_url || null)}
-                                            className="text-[10px] text-[#1E88E5] font-bold hover:underline truncate block cursor-pointer"
-                                          >
-                                            Click to view full screen
-                                          </button>
+                                    {(() => {
+                                      const labImgs = parseAttachmentUrls(lab.attachment_url || lab.attachmentUrl)
+                                      if (labImgs.length === 0) return null
+                                      return (
+                                        <div className="pt-2 border-t border-purple-200/70 space-y-1.5">
+                                          <p className="font-bold text-slate-900 text-[11px]">
+                                            📷 Lab Attachments ({labImgs.length})
+                                          </p>
+                                          <div className="flex items-center gap-2 flex-wrap">
+                                            {labImgs.map((imgUrl, imgIdx) =>
+                                              isPdfAttachment(imgUrl) ? (
+                                                <a
+                                                  key={imgIdx}
+                                                  href={imgUrl}
+                                                  target="_blank"
+                                                  rel="noopener noreferrer"
+                                                  download={`lab-report-${lab.id || imgIdx + 1}.pdf`}
+                                                  className="px-2.5 py-1.5 rounded-lg bg-white border border-purple-300 text-purple-800 font-bold text-[10px] hover:bg-purple-50 inline-flex items-center gap-1"
+                                                >
+                                                  📄 PDF #{imgIdx + 1}
+                                                </a>
+                                              ) : (
+                                                <img
+                                                  key={imgIdx}
+                                                  src={imgUrl}
+                                                  alt={`Lab Attachment ${imgIdx + 1}`}
+                                                  onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                                  className="w-11 h-11 sm:w-12 sm:h-12 rounded-lg object-cover border border-slate-300 cursor-zoom-in hover:opacity-90 shrink-0 shadow-xs"
+                                                />
+                                              )
+                                            )}
+                                          </div>
                                         </div>
-                                      </div>
-                                    )}
+                                      )
+                                    })()}
                                   </div>
                                 ) : (
                                   <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-amber-900 text-xs font-semibold flex items-center gap-2">
@@ -6578,6 +6724,14 @@ export default function DoctorDashboardPage() {
                         <p className="text-[11px] sm:text-xs text-slate-500 font-medium mt-0.5">Scheduled consultations & patient visits</p>
                       </div>
                     </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAvailabilityModal(true)}
+                      className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#061B3A] to-[#0D2E5E] hover:from-[#F50078] hover:to-[#FF2A92] text-white text-xs font-extrabold shadow-sm transition-all cursor-pointer shrink-0"
+                    >
+                      <Clock className="w-4 h-4" />
+                      <span>My Online Availability</span>
+                    </button>
                   </div>
                 </div>
 
@@ -7832,6 +7986,11 @@ export default function DoctorDashboardPage() {
                                     >
                                       <Eye className="w-3.5 h-3.5 text-[#7B1FA2]" />
                                       <span>View Findings</span>
+                                      {(item.total_attachments_count || 0) > 0 && (
+                                        <span className="px-1.5 py-0.5 rounded-md bg-[#7B1FA2] text-white text-[9.5px] font-black">
+                                          📷 {item.total_attachments_count}
+                                        </span>
+                                      )}
                                     </button>
                                     <span className="text-[10px] font-medium text-slate-500 max-w-[200px] truncate block">
                                       {item.findings}
@@ -8163,8 +8322,9 @@ export default function DoctorDashboardPage() {
                           const name = pres.patient_name || pres.patientName || 'Unknown'
                           const pid = pres.patient_id || pres.patientId || `#${pres.id}`
                           const initials = name.trim().split(' ').slice(0, 2).map((w: string) => w[0]).join('').toUpperCase()
-                          const isPaid = (pres.payment_status || '').toUpperCase() === 'PAID' || pres.reception_stamped || pres.reception_verified
-                          const isCompleted = pres.status === 'DISPENSED' || pres.status === 'COMPLETED' || pres.status === 'Completed' || pres.status === 'Medication Completed'
+                          const isExternal = (pres.payment_status || '').toUpperCase().includes('EXTERNAL') || (pres.dispense_status || '').toUpperCase() === 'EXTERNAL_PHARMACY' || (pres.status || '').toUpperCase().includes('EXTERNAL')
+                          const isPaid = !isExternal && ((pres.payment_status || '').toUpperCase() === 'PAID')
+                          const isCompleted = isExternal || pres.status === 'DISPENSED' || pres.status === 'COMPLETED' || pres.status === 'Completed' || pres.status === 'Medication Completed'
 
                           return (
                             <tr key={pres.id} className="hover:bg-sky-50/30 transition-colors">
@@ -8196,7 +8356,11 @@ export default function DoctorDashboardPage() {
                                 </button>
                               </td>
                               <td className="py-3.5 px-4 hidden md:table-cell">
-                                {isPaid ? (
+                                {isExternal ? (
+                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
+                                    <span>External Pharmacy ($0)</span>
+                                  </span>
+                                ) : isPaid ? (
                                   <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                                     <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                                     <span>Paid</span>
@@ -8209,17 +8373,84 @@ export default function DoctorDashboardPage() {
                                 )}
                               </td>
                               <td className="py-2 sm:py-3 px-2.5 sm:px-4 text-right whitespace-nowrap">
-                                {isCompleted ? (
-                                  <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
-                                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                    <span>Completed</span>
-                                  </span>
-                                ) : (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
-                                    <Clock className="w-3 h-3 text-amber-600" />
-                                    <span>Awaiting Payment</span>
-                                  </span>
-                                )}
+                                <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                  <button
+                                    type="button"
+                                    onClick={() => fetchAndPrintPatientTakeHomePacket({
+                                      patientId: pid,
+                                      patientName: name,
+                                      prescriptionId: pres.id,
+                                      isExternalPharmacy: isExternal,
+                                      fallbackRx: pres
+                                    })}
+                                    className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-[10px] shadow-2xs cursor-pointer inline-flex items-center gap-1"
+                                    title="Print complete take-home packet: Prescription + Lab + Radiology"
+                                  >
+                                    <span>🖨️ Print Rx+Lab+Rad</span>
+                                  </button>
+                                  {!isPaid && !isCompleted && !isExternal && (
+                                    <button
+                                      type="button"
+                                      onClick={async () => {
+                                        const ok = await dialog.confirm(
+                                          'Buy Outside (External Pharmacy)',
+                                          `Allow ${name} to buy this medication at an external pharmacy ($0 hospital pharmacy fee) and print their Prescription + Lab + Radiology packet?`
+                                        )
+                                        if (!ok) return
+                                        try {
+                                          const token = typeof window !== 'undefined' ? getTabToken() : null
+                                          const res = await fetch(`/api/v1/prescriptions/${pres.id}/external`, {
+                                            method: 'POST',
+                                            headers: {
+                                              'Content-Type': 'application/json',
+                                              ...(token ? { Authorization: `Bearer ${token}` } : {})
+                                            },
+                                            body: JSON.stringify({
+                                              reason: 'Patient opted to buy medication at an external pharmacy directly from Doctor workstation ($0 hospital pharmacy fee)'
+                                            })
+                                          })
+                                          const d = await res.json()
+                                          if (!res.ok) {
+                                            alert(d.detail || 'Failed to mark external pharmacy')
+                                            return
+                                          }
+                                          const upd = d.prescription || pres
+                                          setPrescriptionsList(prev => prev.map(x => x.id === upd.id ? { ...x, ...upd } : x))
+                                          setToastMessage(`✓ Authorized External Pharmacy ($0) for ${name} — Printing Rx + Lab + Radiology...`)
+                                          setTimeout(() => setToastMessage(''), 5000)
+                                          await fetchAndPrintPatientTakeHomePacket({
+                                            patientId: pid,
+                                            patientName: name,
+                                            prescriptionId: upd.id,
+                                            isExternalPharmacy: true,
+                                            fallbackRx: upd
+                                          })
+                                        } catch (err: any) {
+                                          alert(err?.message || 'Error authorizing external pharmacy')
+                                        }
+                                      }}
+                                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] shadow-2xs cursor-pointer inline-flex items-center gap-1"
+                                      title="Allow patient to buy outside without paying hospital pharmacy"
+                                    >
+                                      <span>Buy Outside ($0)</span>
+                                    </button>
+                                  )}
+                                  {isExternal ? (
+                                    <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
+                                      External Rx
+                                    </span>
+                                  ) : isCompleted ? (
+                                    <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                                      <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                      <span>Completed</span>
+                                    </span>
+                                  ) : (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
+                                      <Clock className="w-3 h-3 text-amber-600" />
+                                      <span>Awaiting Payment</span>
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           )
@@ -9218,11 +9449,11 @@ export default function DoctorDashboardPage() {
                   {/* 4 Stat KPI Counter Bar */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/15 text-center relative z-10">
                     <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15 shadow-inner">
-                      <span className="text-xl sm:text-2xl font-black block text-white">18</span>
+                      <span className="text-xl sm:text-2xl font-black block text-white">{patientsList.length}</span>
                       <span className="text-[11px] text-rose-100/90 font-semibold block mt-0.5">Patients Under Care</span>
                     </div>
                     <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15 shadow-inner">
-                      <span className="text-xl sm:text-2xl font-black block text-white">14</span>
+                      <span className="text-xl sm:text-2xl font-black block text-white">{medicalNotesList.length}</span>
                       <span className="text-[11px] text-rose-100/90 font-semibold block mt-0.5">EMR Consultations</span>
                     </div>
                     <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15 shadow-inner">
@@ -9230,8 +9461,8 @@ export default function DoctorDashboardPage() {
                       <span className="text-[11px] text-rose-100/90 font-semibold block mt-0.5">Prescriptions Issued</span>
                     </div>
                     <div className="bg-white/10 backdrop-blur-md p-3.5 rounded-2xl border border-white/15 shadow-inner">
-                      <span className="text-xl sm:text-2xl font-black block text-white">4.9 / 5.0</span>
-                      <span className="text-[11px] text-rose-100/90 font-semibold block mt-0.5">Patient Satisfaction</span>
+                      <span className="text-xl sm:text-2xl font-black block text-white">{pendingLabs.length}</span>
+                      <span className="text-[11px] text-rose-100/90 font-semibold block mt-0.5">Diagnostic Orders</span>
                     </div>
                   </div>
                 </div>
@@ -10105,6 +10336,48 @@ export default function DoctorDashboardPage() {
                       </div>
                     )}
 
+                    {/* Attached Lab Images / Machine Printouts */}
+                    {(() => {
+                      const labImgs = parseAttachmentUrls(dispatchedLabOrder.attachment_url || dispatchedLabOrder.attachmentUrl)
+                      if (labImgs.length === 0) return null
+                      return (
+                        <div className="p-3 rounded-xl bg-white border border-purple-200 space-y-2 shadow-xs">
+                          <p className="text-xs font-extrabold text-[#7B1FA2] flex items-center gap-1.5">
+                            <span>📷</span> Lab Report Images &amp; Machine Printouts ({labImgs.length})
+                          </p>
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            {labImgs.map((imgUrl, imgIdx) =>
+                              isPdfAttachment(imgUrl) ? (
+                                <a
+                                  key={imgIdx}
+                                  href={imgUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={`lab-result-${dispatchedLabOrder.id || imgIdx + 1}.pdf`}
+                                  className="px-3 py-2 rounded-xl bg-purple-50 hover:bg-purple-100 border border-purple-300 text-purple-900 font-bold text-xs inline-flex items-center gap-1.5"
+                                >
+                                  📄 Open Lab PDF #{imgIdx + 1}
+                                </a>
+                              ) : (
+                                <div key={imgIdx} className="relative group">
+                                  <img
+                                    src={imgUrl}
+                                    alt={`Lab Result Image ${imgIdx + 1}`}
+                                    onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                    className="w-16 h-16 sm:w-20 sm:h-20 object-cover rounded-xl border border-purple-300 shadow-sm cursor-zoom-in hover:opacity-90 transition-opacity"
+                                  />
+                                  <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-bold px-1 rounded">
+                                    #{imgIdx + 1}
+                                  </span>
+                                </div>
+                              )
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-500">Click any image to zoom full screen</p>
+                        </div>
+                      )
+                    })()}
+
                     {/* Additional Lab Ordering when More Checking is clicked */}
                     {moreCheckingActive && (
                       <div className="pt-3 border-t border-purple-200/80 space-y-3 bg-purple-50/50 p-3.5 sm:p-4 rounded-xl">
@@ -10487,6 +10760,48 @@ export default function DoctorDashboardPage() {
                         </div>
                       )}
                     </div>
+
+                    {/* Attached Radiology Scans / Images */}
+                    {(() => {
+                      const radImgs = parseAttachmentUrls(dispatchedRadOrder.attachment_url || dispatchedRadOrder.attachmentUrl)
+                      if (radImgs.length === 0) return null
+                      return (
+                        <div className="p-3 rounded-xl bg-white border border-sky-200 space-y-2 shadow-xs">
+                          <p className="text-xs font-extrabold text-[#0080FF] flex items-center gap-1.5">
+                            <span>🩻</span> Radiology Scan Images ({radImgs.length})
+                          </p>
+                          <div className="flex items-center gap-2.5 flex-wrap">
+                            {radImgs.map((imgUrl, imgIdx) =>
+                              isPdfAttachment(imgUrl) ? (
+                                <a
+                                  key={imgIdx}
+                                  href={imgUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={`radiology-scan-${dispatchedRadOrder.id || imgIdx + 1}.pdf`}
+                                  className="px-3 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 font-bold text-xs inline-flex items-center gap-1.5"
+                                >
+                                  📄 Open Scan PDF #{imgIdx + 1}
+                                </a>
+                              ) : (
+                                <div key={imgIdx} className="relative group">
+                                  <img
+                                    src={imgUrl}
+                                    alt={`Radiology Scan ${imgIdx + 1}`}
+                                    onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                    className="w-16 h-16 sm:w-20 sm:h-20 object-cover rounded-xl border border-sky-300 shadow-sm cursor-zoom-in hover:opacity-90 transition-opacity"
+                                  />
+                                  <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-bold px-1 rounded">
+                                    #{imgIdx + 1}
+                                  </span>
+                                </div>
+                              )
+                            )}
+                          </div>
+                          <p className="text-[10px] text-slate-500">Click any scan to open full-screen lightbox</p>
+                        </div>
+                      )
+                    })()}
 
                     {/* Additional Radiology Ordering when More Checking is clicked */}
                     {moreCheckingActive && (
@@ -11844,6 +12159,50 @@ export default function DoctorDashboardPage() {
                                 </p>
                               </div>
 
+                              {/* Attached Lab Images (Multi-image support) */}
+                              {(() => {
+                                const labImgRaw = lab.attachment_url || lab.attachmentUrl || (!selectedResultModal.labs?.length ? selectedResultModal.attachment_url : null)
+                                const labImages = parseAttachmentUrls(labImgRaw)
+                                if (labImages.length === 0) return null
+
+                                return (
+                                  <div className="space-y-2 p-3 sm:p-3.5 bg-purple-50/40 rounded-xl border border-purple-200">
+                                    <p className="text-xs font-bold text-[#7B1FA2] flex items-center gap-1.5">
+                                      <span>📷</span> Lab Printout / Attached Images ({labImages.length} {labImages.length === 1 ? 'File' : 'Files'})
+                                    </p>
+                                    <div className="flex items-center gap-2.5 flex-wrap">
+                                      {labImages.map((imgUrl, imgIdx) =>
+                                        isPdfAttachment(imgUrl) ? (
+                                          <a
+                                            key={imgIdx}
+                                            href={imgUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            download={`lab-${lab.id || imgIdx + 1}.pdf`}
+                                            className="px-3 py-2 rounded-xl bg-white hover:bg-purple-50 border border-purple-300 text-purple-900 font-bold text-xs inline-flex items-center gap-1.5"
+                                          >
+                                            📄 Open PDF #{imgIdx + 1}
+                                          </a>
+                                        ) : (
+                                          <div key={imgIdx} className="relative group">
+                                            <img
+                                              src={imgUrl}
+                                              alt={`Lab Attachment ${imgIdx + 1}`}
+                                              onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                              className="w-14 h-14 sm:w-16 sm:h-16 object-cover rounded-xl border border-purple-300 shadow-sm cursor-zoom-in hover:opacity-90 transition-opacity"
+                                            />
+                                            <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-bold px-1 rounded">
+                                              #{imgIdx + 1}
+                                            </span>
+                                          </div>
+                                        )
+                                      )}
+                                    </div>
+                                    <p className="text-[10px] text-slate-500">Click thumbnail to open full lightbox zoom</p>
+                                  </div>
+                                )
+                              })()}
+
                               <p className="text-[10px] text-slate-500 font-medium truncate">
                                 🔬 Verified by <strong className="text-slate-800">{performer}</strong> · Clinical Pathology
                               </p>
@@ -11921,16 +12280,7 @@ export default function DoctorDashboardPage() {
 
                               {/* Attached Scan Images (Multi-image support) */}
                               {(() => {
-                                let scanImages: string[] = []
-                                if (scanImg) {
-                                  try {
-                                    const parsed = JSON.parse(scanImg)
-                                    if (Array.isArray(parsed)) scanImages = parsed
-                                    else if (typeof parsed === 'string') scanImages = [parsed]
-                                  } catch (e) {
-                                    scanImages = [scanImg]
-                                  }
-                                }
+                                const scanImages = parseAttachmentUrls(scanImg)
                                 if (scanImages.length === 0) return null
 
                                 return (
@@ -11939,19 +12289,32 @@ export default function DoctorDashboardPage() {
                                       <span>📷</span> High-Resolution Imaging ({scanImages.length} {scanImages.length === 1 ? 'Scan' : 'Scans'})
                                     </p>
                                     <div className="flex items-center gap-2.5 flex-wrap">
-                                      {scanImages.map((imgUrl, imgIdx) => (
-                                        <div key={imgIdx} className="relative group">
-                                          <img
-                                            src={imgUrl}
-                                            alt={`Diagnostic Scan ${imgIdx + 1}`}
-                                            onClick={() => setZoomedDoctorLabImage(imgUrl)}
-                                            className="w-14 h-14 sm:w-16 sm:h-16 object-cover rounded-xl border border-slate-300 shadow-sm cursor-zoom-in hover:opacity-90 transition-opacity"
-                                          />
-                                          <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-bold px-1 rounded">
-                                            #{imgIdx + 1}
-                                          </span>
-                                        </div>
-                                      ))}
+                                      {scanImages.map((imgUrl, imgIdx) =>
+                                        isPdfAttachment(imgUrl) ? (
+                                          <a
+                                            key={imgIdx}
+                                            href={imgUrl}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            download={`radiology-${rad.id || imgIdx + 1}.pdf`}
+                                            className="px-3 py-2 rounded-xl bg-white hover:bg-sky-50 border border-sky-300 text-sky-900 font-bold text-xs inline-flex items-center gap-1.5"
+                                          >
+                                            📄 Open PDF #{imgIdx + 1}
+                                          </a>
+                                        ) : (
+                                          <div key={imgIdx} className="relative group">
+                                            <img
+                                              src={imgUrl}
+                                              alt={`Diagnostic Scan ${imgIdx + 1}`}
+                                              onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                              className="w-14 h-14 sm:w-16 sm:h-16 object-cover rounded-xl border border-slate-300 shadow-sm cursor-zoom-in hover:opacity-90 transition-opacity"
+                                            />
+                                            <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-bold px-1 rounded">
+                                              #{imgIdx + 1}
+                                            </span>
+                                          </div>
+                                        )
+                                      )}
                                     </div>
                                     <p className="text-[10px] text-slate-500">Click thumbnail to open full lightbox zoom</p>
                                   </div>
@@ -12205,38 +12568,88 @@ export default function DoctorDashboardPage() {
                   </div>
 
                   {/* Lab items */}
-                  {viewFinishedModal.labs && viewFinishedModal.labs.map((l: any, i: number) => (
-                    <div key={i} className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-purple-200 text-xs">🧪 {l.test_names || l.testNames}</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                          {l.status || 'Completed'}
-                        </span>
+                  {viewFinishedModal.labs && viewFinishedModal.labs.map((l: any, i: number) => {
+                    const labImgs = parseAttachmentUrls(l.attachment_url || l.attachmentUrl)
+                    return (
+                      <div key={i} className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-extrabold text-purple-200 text-xs">🧪 {l.test_names || l.testNames}</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            {l.status || 'Completed'}
+                          </span>
+                        </div>
+                        <p className="text-slate-300 font-medium text-xs whitespace-pre-wrap">{l.results_summary || l.resultsSummary || 'Diagnostic test completed. Normal reference range.'}</p>
+                        {labImgs.length > 0 && (
+                          <div className="flex items-center gap-2 flex-wrap pt-1">
+                            {labImgs.map((imgUrl, imgIdx) =>
+                              isPdfAttachment(imgUrl) ? (
+                                <a
+                                  key={imgIdx}
+                                  href={imgUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={`lab-${l.id || imgIdx + 1}.pdf`}
+                                  className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-sky-300 font-bold text-[10px] inline-flex items-center gap-1"
+                                >
+                                  📄 Lab PDF #{imgIdx + 1}
+                                </a>
+                              ) : (
+                                <img
+                                  key={imgIdx}
+                                  src={imgUrl}
+                                  alt={`Lab Scan ${imgIdx + 1}`}
+                                  onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                  className="w-12 h-12 rounded-lg object-cover border border-purple-400/50 cursor-zoom-in hover:opacity-90"
+                                />
+                              )
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <p className="text-slate-300 font-medium text-xs whitespace-pre-wrap">{l.results_summary || l.resultsSummary || 'Diagnostic test completed. Normal reference range.'}</p>
-                      {l.attachment_url && (
-                        <button
-                          onClick={() => setZoomedDoctorLabImage(l.attachment_url)}
-                          className="text-[10px] text-sky-400 font-bold hover:underline inline-flex items-center gap-1"
-                        >
-                          📷 View Attached Scan
-                        </button>
-                      )}
-                    </div>
-                  ))}
+                    )
+                  })}
 
                   {/* Radiology items */}
-                  {viewFinishedModal.radiology && viewFinishedModal.radiology.map((r: any, i: number) => (
-                    <div key={i} className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-sky-200 text-xs">🩻 {r.scan_type || r.scanType} ({r.body_part || r.bodyPart})</span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                          {r.status || 'Completed'}
-                        </span>
+                  {viewFinishedModal.radiology && viewFinishedModal.radiology.map((r: any, i: number) => {
+                    const radImgs = parseAttachmentUrls(r.attachment_url || r.attachmentUrl)
+                    return (
+                      <div key={i} className="p-3 rounded-xl bg-slate-800/80 border border-slate-700 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="font-extrabold text-sky-200 text-xs">🩻 {r.scan_type || r.scanType} ({r.body_part || r.bodyPart})</span>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            {r.status || 'Completed'}
+                          </span>
+                        </div>
+                        <p className="text-slate-300 font-medium text-xs">{r.findings || r.impression || 'Radiology scan completed and reviewed.'}</p>
+                        {radImgs.length > 0 && (
+                          <div className="flex items-center gap-2 flex-wrap pt-1">
+                            {radImgs.map((imgUrl, imgIdx) =>
+                              isPdfAttachment(imgUrl) ? (
+                                <a
+                                  key={imgIdx}
+                                  href={imgUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  download={`radiology-${r.id || imgIdx + 1}.pdf`}
+                                  className="px-2.5 py-1 rounded-lg bg-slate-700 hover:bg-slate-600 text-sky-300 font-bold text-[10px] inline-flex items-center gap-1"
+                                >
+                                  📄 Scan PDF #{imgIdx + 1}
+                                </a>
+                              ) : (
+                                <img
+                                  key={imgIdx}
+                                  src={imgUrl}
+                                  alt={`Radiology Scan ${imgIdx + 1}`}
+                                  onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                  className="w-12 h-12 rounded-lg object-cover border border-sky-400/50 cursor-zoom-in hover:opacity-90"
+                                />
+                              )
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <p className="text-slate-300 font-medium text-xs">{r.findings || r.impression || 'Radiology scan completed and reviewed.'}</p>
-                    </div>
-                  ))}
+                    )
+                  })}
                 </div>
               )}
 
@@ -12272,7 +12685,7 @@ export default function DoctorDashboardPage() {
               <div className="border-b-2 border-slate-900 pb-4 flex items-start justify-between">
                 <div>
                   <h2 className="text-lg sm:text-xl font-black tracking-tight text-slate-900 uppercase">NAAFIC SPECIALIST HOSPITAL</h2>
-                  <p className="text-xs text-slate-600 font-medium">Mogadishu, Somalia • Official Medical Center</p>
+                  <p className="text-xs text-slate-600 font-medium">Abudwak, Somalia • Official Medical Center</p>
                   <span className="inline-block mt-2 px-2.5 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-black uppercase tracking-widest">
                     Official Consultation & Discharge Summary
                   </span>
@@ -12558,26 +12971,47 @@ export default function DoctorDashboardPage() {
                   )
                 })()}
 
-                {/* Attachment Preview */}
-                {(viewLabModal.attachment_url || viewLabModal.attachmentUrl) && (
-                  <div className="pt-2 border-t border-slate-800 flex items-center gap-3">
-                    <img
-                      src={viewLabModal.attachment_url || viewLabModal.attachmentUrl || ''}
-                      alt="Scan Printout"
-                      onClick={() => setZoomedDoctorLabImage(viewLabModal.attachment_url || viewLabModal.attachmentUrl || null)}
-                      className="w-16 h-16 rounded-xl object-cover border border-purple-500/30 cursor-pointer hover:opacity-90 transition-opacity"
-                    />
-                    <div>
-                      <p className="font-bold text-white text-xs">📷 Machine Printout / Attachment Scan</p>
-                      <button
-                        onClick={() => setZoomedDoctorLabImage(viewLabModal.attachment_url || viewLabModal.attachmentUrl || null)}
-                        className="text-[11px] text-purple-300 font-bold hover:underline mt-0.5 inline-block"
-                      >
-                        Click to expand full screen
-                      </button>
+                {/* Attachment Preview (Single & Multi-Image Support) */}
+                {(() => {
+                  const modalImgs = parseAttachmentUrls(viewLabModal.attachment_url || viewLabModal.attachmentUrl)
+                  if (modalImgs.length === 0) return null
+                  return (
+                    <div className="pt-2.5 border-t border-slate-800 space-y-2">
+                      <p className="font-bold text-white text-xs">
+                        📷 Machine Printout / Attached Images ({modalImgs.length})
+                      </p>
+                      <div className="flex items-center gap-2.5 flex-wrap">
+                        {modalImgs.map((imgUrl, imgIdx) =>
+                          isPdfAttachment(imgUrl) ? (
+                            <a
+                              key={imgIdx}
+                              href={imgUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              download={`lab-order-${viewLabModal.id}-${imgIdx + 1}.pdf`}
+                              className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-purple-500/40 text-purple-200 font-bold text-xs inline-flex items-center gap-1.5"
+                            >
+                              📄 Open PDF #{imgIdx + 1}
+                            </a>
+                          ) : (
+                            <div key={imgIdx} className="relative">
+                              <img
+                                src={imgUrl}
+                                alt={`Scan Printout ${imgIdx + 1}`}
+                                onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                className="w-16 h-16 rounded-xl object-cover border border-purple-500/40 cursor-zoom-in hover:opacity-90 transition-opacity"
+                              />
+                              <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[9px] font-bold px-1 rounded">
+                                #{imgIdx + 1}
+                              </span>
+                            </div>
+                          )
+                        )}
+                      </div>
+                      <p className="text-[10px] text-purple-300">Click any image to expand full screen</p>
                     </div>
-                  </div>
-                )}
+                  )
+                })()}
               </div>
 
               {/* Action Buttons */}
@@ -13379,9 +13813,7 @@ export default function DoctorDashboardPage() {
                         frequency: prescriptionForm.frequency || 'Twice daily (BD)',
                         duration: prescriptionForm.duration || '7 Days',
                         route: prescriptionForm.route || 'After meals',
-                        instructions: prescriptionForm.notes || null,
-                        unit_price: 5.0,
-                        total_price: 5.0
+                        instructions: prescriptionForm.notes || null
                       }]
                     })
 
@@ -13390,7 +13822,7 @@ export default function DoctorDashboardPage() {
                       sender: `${doctorName || 'Attending Doctor'} (Doctor)`,
                       patientName: prescriptionForm.patientName || 'Patient',
                       patientId: safePId4,
-                      message: `New prescription created for ${prescriptionForm.patientName || 'Patient'}. Pending payment at Reception.`
+                      message: `New prescription created for ${prescriptionForm.patientName || 'Patient'}. Pending payment at Pharmacy.`
                     })
 
                     broadcastRealtimeEvent({
@@ -13442,14 +13874,16 @@ export default function DoctorDashboardPage() {
                       return (safePId4 && rId && (rId === safePId4.toLowerCase() || rId.replace(/[^a-zA-Z0-9]/g, '') === safePId4.replace(/[^a-zA-Z0-9]/g, '').toLowerCase())) ||
                         (rawPName && rName && rName === rawPName)
                     }
-                    const patLabs = pendingLabs.filter(isMatchLab)
-                    const patRads = pendingRadiologyScans.filter(isMatchRad)
+                    const isCompletedLab = (l: any) => (l.status || '').toLowerCase() === 'completed' || Boolean(l.results_summary || l.resultsSummary)
+                    const isCompletedRad = (r: any) => (r.status || '').toLowerCase() === 'completed' || Boolean(r.findings || r.impression)
+                    const patLabs = pendingLabs.filter(l => isMatchLab(l) && isCompletedLab(l))
+                    const patRads = pendingRadiologyScans.filter(r => isMatchRad(r) && isCompletedRad(r))
                     await Promise.all([
                       ...patLabs.map(l => doctorService.updateLabRequest(l.id, { status: 'Prescribed' }).catch(() => { })),
                       ...patRads.map(r => doctorService.updateRadiologyRequest(r.id, { status: 'Prescribed' }).catch(() => { }))
                     ])
-                    setPendingLabs(prev => prev.map(l => isMatchLab(l) ? { ...l, status: 'Prescribed' } : l))
-                    setPendingRadiologyScans(prev => prev.map(r => isMatchRad(r) ? { ...r, status: 'Prescribed' } : r))
+                    setPendingLabs(prev => prev.map(l => (isMatchLab(l) && isCompletedLab(l)) ? { ...l, status: 'Prescribed' } : l))
+                    setPendingRadiologyScans(prev => prev.map(r => (isMatchRad(r) && isCompletedRad(r)) ? { ...r, status: 'Prescribed' } : r))
 
                     setToastMessage('Prescription successfully created and sent to Pharmacy!')
                     setTimeout(() => setToastMessage(''), 4000)
@@ -13457,7 +13891,7 @@ export default function DoctorDashboardPage() {
                     setActiveMenu('prescriptions')
                     loadAllDoctorData()
                   } catch (err: any) {
-                    alert(`Error: ${err.message}`)
+                    alert(`Error: ${err?.response?.data?.detail || err?.message || 'Failed to create prescription'}`)
                   }
                 }} className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-7 space-y-4">
                   {/* Select Patient Card */}
@@ -14454,7 +14888,7 @@ export default function DoctorDashboardPage() {
                   <div>
                     <h2 className="text-base sm:text-lg font-black text-slate-900 tracking-tight uppercase">NAAFIC SPECIALIST HOSPITAL</h2>
                     <p className="text-xs text-slate-600 font-bold">Electronic Medical Record (EMR) • Clinical Consultation Note</p>
-                    <p className="text-[10px] text-slate-400 font-mono">Mogadishu, Somalia • Confidential Patient Record</p>
+                    <p className="text-[10px] text-slate-400 font-mono">Abudwak, Somalia • Confidential Patient Record</p>
                   </div>
                 </div>
                 <button onClick={() => setViewNoteModal(null)} className="text-slate-400 hover:text-slate-700 font-bold text-lg cursor-pointer">✕</button>
@@ -14548,15 +14982,43 @@ export default function DoctorDashboardPage() {
                           <span>Verified Laboratory Diagnostic Results</span>
                         </span>
                         <div className="space-y-1.5">
-                          {planData.labs.map((l: any, idx: number) => (
-                            <div key={idx} className="p-2.5 rounded-xl bg-white border border-purple-100 text-[11px]">
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-slate-900">{l.test}</span>
-                                <span className="text-[10px] text-slate-400 font-mono">{l.tech || 'Lab Tech'}</span>
+                          {planData.labs.map((l: any, idx: number) => {
+                            const notePId = String(viewNoteModal.patient_id || viewNoteModal.patientId || '').trim()
+                            const matchedLab = pendingLabs.find(
+                              pl =>
+                                (l.id && pl.id === l.id) ||
+                                (notePId && String(pl.patient_id || pl.patientId || '').trim() === notePId && (pl.test_names || pl.testNames) === l.test)
+                            )
+                            const imgs = parseAttachmentUrls(l.attachment_url || matchedLab?.attachment_url || matchedLab?.attachmentUrl)
+                            return (
+                              <div key={idx} className="p-2.5 rounded-xl bg-white border border-purple-100 text-[11px] space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-slate-900">{l.test}</span>
+                                  <span className="text-[10px] text-slate-400 font-mono">{l.tech || 'Lab Tech'}</span>
+                                </div>
+                                <p className="text-slate-700 font-medium">{l.result || 'Analyzed & normal'}</p>
+                                {imgs.length > 0 && (
+                                  <div className="flex items-center gap-2 flex-wrap pt-1">
+                                    {imgs.map((imgUrl, imgIdx) =>
+                                      isPdfAttachment(imgUrl) ? (
+                                        <a key={imgIdx} href={imgUrl} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-purple-50 border border-purple-200 text-purple-800 font-bold text-[10px]">
+                                          📄 PDF #{imgIdx + 1}
+                                        </a>
+                                      ) : (
+                                        <img
+                                          key={imgIdx}
+                                          src={imgUrl}
+                                          alt={`Lab ${imgIdx + 1}`}
+                                          onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                          className="w-12 h-12 rounded-lg object-cover border border-purple-200 cursor-zoom-in hover:opacity-90"
+                                        />
+                                      )
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                              <p className="text-slate-700 font-medium mt-1">{l.result || 'Analyzed & normal'}</p>
-                            </div>
-                          ))}
+                            )
+                          })}
                         </div>
                       </div>
                     )}
@@ -14569,15 +15031,43 @@ export default function DoctorDashboardPage() {
                           <span>Radiology Imaging Findings & Impression</span>
                         </span>
                         <div className="space-y-1.5">
-                          {planData.radiology.map((r: any, idx: number) => (
-                            <div key={idx} className="p-2.5 rounded-xl bg-white border border-indigo-100 text-[11px]">
-                              <div className="flex items-center justify-between">
-                                <span className="font-bold text-slate-900">{r.type} {r.bodyPart ? `(${r.bodyPart})` : ''}</span>
-                                <span className="text-[10px] text-slate-400 font-mono">{r.tech || 'Radiologist'}</span>
+                          {planData.radiology.map((r: any, idx: number) => {
+                            const notePId = String(viewNoteModal.patient_id || viewNoteModal.patientId || '').trim()
+                            const matchedRad = pendingRadiologyScans.find(
+                              pr =>
+                                (r.id && pr.id === r.id) ||
+                                (notePId && String(pr.patient_id || pr.patientId || '').trim() === notePId && (pr.scan_type || pr.scanType) === r.type)
+                            )
+                            const imgs = parseAttachmentUrls(r.attachment_url || matchedRad?.attachment_url || matchedRad?.attachmentUrl)
+                            return (
+                              <div key={idx} className="p-2.5 rounded-xl bg-white border border-indigo-100 text-[11px] space-y-2">
+                                <div className="flex items-center justify-between">
+                                  <span className="font-bold text-slate-900">{r.type} {r.bodyPart ? `(${r.bodyPart})` : ''}</span>
+                                  <span className="text-[10px] text-slate-400 font-mono">{r.tech || 'Radiologist'}</span>
+                                </div>
+                                <p className="text-slate-700 font-medium">{r.findings || r.impression || 'Clear study'}</p>
+                                {imgs.length > 0 && (
+                                  <div className="flex items-center gap-2 flex-wrap pt-1">
+                                    {imgs.map((imgUrl, imgIdx) =>
+                                      isPdfAttachment(imgUrl) ? (
+                                        <a key={imgIdx} href={imgUrl} target="_blank" rel="noopener noreferrer" className="px-2 py-1 rounded bg-sky-50 border border-sky-200 text-sky-800 font-bold text-[10px]">
+                                          📄 PDF #{imgIdx + 1}
+                                        </a>
+                                      ) : (
+                                        <img
+                                          key={imgIdx}
+                                          src={imgUrl}
+                                          alt={`Scan ${imgIdx + 1}`}
+                                          onClick={() => setZoomedDoctorLabImage(imgUrl)}
+                                          className="w-12 h-12 rounded-lg object-cover border border-sky-200 cursor-zoom-in hover:opacity-90"
+                                        />
+                                      )
+                                    )}
+                                  </div>
+                                )}
                               </div>
-                              <p className="text-slate-700 font-medium mt-1">{r.findings || r.impression || 'Clear study'}</p>
-                            </div>
-                          ))}
+                            )
+                          })}
                         </div>
                       </div>
                     )}
@@ -15205,193 +15695,75 @@ export default function DoctorDashboardPage() {
           </div>
         )}
 
-        {/* Lightbox Zoom Modal */}
+        {/* Lightbox Zoom Modal (Always Above All Clinical Modals) */}
         {zoomedDoctorLabImage && (
-          <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4" onClick={() => setZoomedDoctorLabImage(null)}>
-            <img src={zoomedDoctorLabImage} className="max-h-[90vh] max-w-[90vw] rounded-2xl shadow-2xl" alt="Lab result zoom" />
-          </div>
-        )}
-
-        {/* Profile Edit Modal */}
-        {/* Change Password Modal */}
-        {showChangePasswordModal && (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-            <div className="bg-white border border-slate-200 rounded-2xl sm:rounded-3xl max-w-md w-full p-5 sm:p-6 shadow-2xl space-y-4 text-slate-900 my-auto max-h-[92vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-sky-50 text-[#0091EA] border border-sky-200 flex items-center justify-center font-bold">
-                    <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
-                    </svg>
-                  </div>
-                  <div>
-                    <h3 className="text-base font-extrabold text-slate-900">Change Password</h3>
-                    <p className="text-[11px] text-slate-500 font-medium">Update your Doctor portal access password</p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => {
-                    setShowChangePasswordModal(false)
-                    setPasswordError('')
-                    setPasswordSuccess('')
-                  }}
-                  className="text-slate-400 hover:text-slate-700 text-sm font-bold p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
-                >
-                  ✕
-                </button>
-              </div>
-
-              {passwordError && (
-                <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
-                  <svg className="w-4 h-4 text-rose-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  <span>{passwordError}</span>
-                </div>
-              )}
-
-              {passwordSuccess && (
-                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
-                  <svg className="w-4 h-4 text-emerald-600 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-                  </svg>
-                  <span>{passwordSuccess}</span>
-                </div>
-              )}
-
-              <form onSubmit={async (e) => {
-                e.preventDefault()
-                setPasswordError('')
-                setPasswordSuccess('')
-
-                if (!changePasswordForm.newPassword || changePasswordForm.newPassword.trim().length < 6) {
-                  setPasswordError('Password must be at least 6 characters long.')
-                  return
-                }
-
-                if (changePasswordForm.newPassword !== changePasswordForm.confirmPassword) {
-                  setPasswordError('New password and confirm password do not match.')
-                  return
-                }
-
-                setPasswordLoading(true)
-                try {
-                  await updateUserProfile({
-                    password: changePasswordForm.newPassword.trim()
-                  })
-                  setPasswordSuccess('Password changed successfully!')
-                  setChangePasswordForm({ newPassword: '', confirmPassword: '' })
-                  setTimeout(() => {
-                    setPasswordSuccess('')
-                    setShowChangePasswordModal(false)
-                  }, 1500)
-                } catch (err: any) {
-                  setPasswordError(err?.message || 'Failed to update password. Please try again.')
-                } finally {
-                  setPasswordLoading(false)
-                }
-              }} className="space-y-3.5 text-xs">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">New Password *</label>
-                  <div className="relative">
-                    <input
-                      value={changePasswordForm.newPassword}
-                      onChange={e => {
-                        setChangePasswordForm({ ...changePasswordForm, newPassword: e.target.value })
-                        if (passwordError) setPasswordError('')
-                      }}
-                      type={showNewPassword ? "text" : "password"}
-                      placeholder="Enter new password (min. 6 chars)"
-                      autoComplete="new-password"
-                      required
-                      className="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#0091EA] focus:bg-white focus:outline-none font-mono text-slate-900 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowNewPassword(!showNewPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-1"
-                      title={showNewPassword ? "Hide password" : "Show password"}
-                    >
-                      {showNewPassword ? (
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
-                        </svg>
-                      ) : (
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                        </svg>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Confirm New Password *</label>
-                  <div className="relative">
-                    <input
-                      value={changePasswordForm.confirmPassword}
-                      onChange={e => {
-                        setChangePasswordForm({ ...changePasswordForm, confirmPassword: e.target.value })
-                        if (passwordError) setPasswordError('')
-                      }}
-                      type={showConfirmPassword ? "text" : "password"}
-                      placeholder="Re-enter new password"
-                      autoComplete="new-password"
-                      required
-                      className="w-full pl-3.5 pr-10 py-2.5 bg-slate-50 border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#0091EA] focus:bg-white focus:outline-none font-mono text-slate-900 text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer p-1"
-                      title={showConfirmPassword ? "Hide password" : "Show password"}
-                    >
-                      {showConfirmPassword ? (
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l18 18" />
-                        </svg>
-                      ) : (
-                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-                        </svg>
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2 sm:gap-3 pt-3 border-t border-slate-200">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowChangePasswordModal(false)
-                      setPasswordError('')
-                      setPasswordSuccess('')
-                    }}
-                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-center cursor-pointer transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={passwordLoading}
-                    className="px-5 py-2.5 rounded-xl bg-[#0091EA] hover:bg-[#0070F3] disabled:opacity-50 text-white font-extrabold shadow-md shadow-[#0091EA]/30 text-center cursor-pointer transition-all flex items-center justify-center gap-2"
-                  >
-                    {passwordLoading ? (
-                      <>
-                        <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></span>
-                        <span>Saving...</span>
-                      </>
-                    ) : (
-                      <span>Change Password</span>
-                    )}
-                  </button>
-                </div>
-              </form>
+          <div
+            className="fixed inset-0 z-[120] bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-4"
+            onClick={() => setZoomedDoctorLabImage(null)}
+          >
+            <div className="w-full max-w-5xl flex items-center justify-end gap-2 mb-3" onClick={(e) => e.stopPropagation()}>
+              <a
+                href={zoomedDoctorLabImage}
+                download="diagnostic-attachment"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs border border-white/25 transition-all"
+              >
+                ⬇ Download / Open Original
+              </a>
+              <button
+                type="button"
+                onClick={() => setZoomedDoctorLabImage(null)}
+                className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs shadow-lg cursor-pointer"
+              >
+                ✕ Close
+              </button>
             </div>
+            {isPdfAttachment(zoomedDoctorLabImage) ? (
+              <iframe
+                src={zoomedDoctorLabImage}
+                title="Diagnostic PDF Attachment"
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-4xl h-[82vh] bg-white rounded-2xl shadow-2xl"
+              />
+            ) : (
+              <img
+                src={zoomedDoctorLabImage}
+                onClick={(e) => e.stopPropagation()}
+                className="max-h-[84vh] max-w-[92vw] object-contain rounded-2xl shadow-2xl border border-white/15"
+                alt="Diagnostic attachment zoom"
+              />
+            )}
           </div>
         )}
+
+        {/* Unified Edit Profile & Change Password Modal */}
+        <UserProfileSettingsModal
+          isOpen={showProfileEditModal || showChangePasswordModal}
+          onClose={() => {
+            setShowProfileEditModal(false)
+            setShowChangePasswordModal(false)
+          }}
+          initialTab={showChangePasswordModal ? 'password' : profileModalTab}
+          userRoleHint="DOCTOR"
+          portalName="Doctor Consultation Portal"
+        />
+        {/* Doctor Self-Managed Online Booking Availability Modal */}
+        <DoctorAvailabilityModal
+          isOpen={showAvailabilityModal}
+          onClose={() => setShowAvailabilityModal(false)}
+          doctorName={doctorName}
+          initialState={doctorAvailability}
+          onSaved={(next) => {
+            setDoctorAvailability(next)
+            setToastMessage(
+              next.is_available
+                ? `Online booking is ON (${next.available_slots.length} time slots live)`
+                : 'Online booking set to OFF (Not Available on public website)'
+            )
+            setTimeout(() => setToastMessage(''), 4000)
+          }}
+        />
         {/* Realtime Call Announcement Toast / Banner for Doctor - Hidden on Mobile & Tablet */}
         {receptionCallAlert && (
           <div className="hidden lg:block fixed top-20 right-6 z-50 max-w-md w-full bg-white rounded-3xl border-2 border-[#00ACC1] shadow-2xl p-5 text-slate-900 ring-4 ring-[#00ACC1]/20 animate-bounce-short">

@@ -3,6 +3,8 @@ export const revalidate = 0
 
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/auth'
+import { isAdminRole } from '@/lib/userIsolation'
 
 export interface HospitalAlertItem {
   id: string
@@ -27,6 +29,13 @@ export interface HospitalAlertItem {
 
 export async function GET(req: NextRequest) {
   try {
+    const actor = await getCurrentUser(req)
+    if (!actor) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
+    if (!isAdminRole(actor)) {
+      return NextResponse.json({ detail: 'Forbidden: Admin access required' }, { status: 403 })
+    }
     const { searchParams } = new URL(req.url)
     const categoryFilter = searchParams.get('category') || 'ALL'
     const priorityFilter = searchParams.get('priority') || 'ALL'

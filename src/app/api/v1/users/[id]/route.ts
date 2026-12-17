@@ -3,7 +3,8 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
-import { hashPassword, invalidateUserAuthCache } from '@/lib/auth'
+import { getCurrentUser, hashPassword, invalidateUserAuthCache } from '@/lib/auth'
+import { isAdminRole } from '@/lib/userIsolation'
 import { parseUserRole, formatUserRole } from '@/lib/roleUtils'
 import { validatePatientName, validateEmail, validatePhone } from '@/lib/validation'
 import { checkGlobalPhoneUniqueness } from '@/lib/phoneUniqueness'
@@ -11,6 +12,10 @@ import bcrypt from 'bcryptjs'
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   try {
+    const actor = await getCurrentUser(req)
+    if (!actor) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const userId = parseInt(params.id, 10)
     if (isNaN(userId)) {
       return NextResponse.json({ detail: 'Invalid user ID' }, { status: 400 })
@@ -60,6 +65,92 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 
     const body = await req.json()
     const { email, full_name, name, phone, department, avatar_url, status, is_active, role, password, current_password } = body
+
+    const actor = await getCurrentUser(req)
+    if (!actor) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
+    const actorIsAdmin = isAdminRole(actor)
+
+    // Non-admin staff can ONLY update their own avatar_url and password (with verified current_password)
+    if (actor && !actorIsAdmin) {
+      if (actor.id !== userId) {
+        return NextResponse.json(
+          { detail: 'Forbidden: You can only update your own profile photo and password.' },
+          { status: 403 }
+        )
+      }
+
+      const selfUpdateData: any = {}
+
+      if (avatar_url !== undefined) {
+        if (avatar_url === null || (typeof avatar_url === 'string' && avatar_url.trim() === '')) {
+          selfUpdateData.avatar_url = null
+        } else if (typeof avatar_url === 'string') {
+          const trimmed = avatar_url.trim()
+          const isValidDataImg = /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)
+          const isValidUrl = /^https?:\/\//i.test(trimmed) || trimmed.startsWith('/')
+          if (!isValidDataImg && !isValidUrl) {
+            return NextResponse.json(
+              { detail: 'Invalid profile image format. Please upload a PNG, JPG, or WebP image.' },
+              { status: 400 }
+            )
+          }
+          if (trimmed.length > 2_500_000) {
+            return NextResponse.json(
+              { detail: 'Profile image is too large. Please choose a smaller image.' },
+              { status: 400 }
+            )
+          }
+          selfUpdateData.avatar_url = trimmed
+        }
+      }
+
+      if (password && String(password).trim() !== '') {
+        if (!current_password || !String(current_password).trim()) {
+          return NextResponse.json(
+            { detail: 'Current (old) password is required before setting a new password.' },
+            { status: 400 }
+          )
+        }
+        const isMatch = await bcrypt.compare(String(current_password), user.hashed_password)
+        if (!isMatch) {
+          return NextResponse.json(
+            { detail: 'Incorrect current password. Please enter your valid old password.' },
+            { status: 400 }
+          )
+        }
+        selfUpdateData.hashed_password = await hashPassword(String(password).trim())
+      }
+
+      if (Object.keys(selfUpdateData).length === 0) {
+        return NextResponse.json(
+          { detail: 'Staff accounts may only update their profile photo or password.' },
+          { status: 403 }
+        )
+      }
+
+      const selfUpdated = await prisma.user.update({
+        where: { id: userId },
+        data: selfUpdateData
+      })
+      invalidateUserAuthCache()
+
+      return NextResponse.json({
+        id: selfUpdated.id,
+        full_name: selfUpdated.full_name,
+        email: selfUpdated.email,
+        role: formatUserRole(selfUpdated.role),
+        department: selfUpdated.department,
+        phone: selfUpdated.phone,
+        avatar_url: selfUpdated.avatar_url,
+        status: selfUpdated.status,
+        is_active: selfUpdated.is_active,
+        created_at: selfUpdated.created_at,
+        updated_at: selfUpdated.updated_at,
+        last_login: 'Today'
+      })
+    }
 
     const updateData: any = {}
 
@@ -216,6 +307,13 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
 
 export async function DELETE(req: Request, { params }: { params: { id: string } }) {
   try {
+    const actor = await getCurrentUser(req)
+    if (!actor) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
+    if (!isAdminRole(actor)) {
+      return NextResponse.json({ detail: 'Forbidden: Only Administrators can delete staff accounts.' }, { status: 403 })
+    }
     const userId = parseInt(params.id, 10)
     if (isNaN(userId)) {
       return NextResponse.json({ detail: 'Invalid user ID' }, { status: 400 })

@@ -3,12 +3,17 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/auth'
 
 export async function GET(
   req: Request,
   { params }: { params: { id: string } }
 ) {
   try {
+    const actor = await getCurrentUser(req)
+    if (!actor) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const rawId = params.id
 
     // Find patient by patient_id or numerical ID

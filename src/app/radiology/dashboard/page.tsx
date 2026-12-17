@@ -16,7 +16,9 @@ import { validateText, validatePhone, validatePatientName, validateNonNumericTex
 import HospitalMessagingDashboard from '@/components/HospitalMessagingDashboard'
 import { useUnreadMessagesCount } from '@/lib/useUnreadMessagesCount'
 import HospitalNotificationCenter from '@/components/HospitalNotificationCenter'
+import UserProfileSettingsModal from '@/components/UserProfileSettingsModal'
 import { executeUniversalPrint } from '@/lib/universalPrint'
+import { parseAttachmentUrls, compressImageFileToDataUrl, stripLargeAttachmentsForRealtime, isSampleStockUrl } from '@/lib/attachmentUtils'
 import {
   ScanLine,
   Clock,
@@ -42,6 +44,7 @@ import {
   FolderArchive,
   Settings,
   RotateCcw,
+  KeyRound,
 } from 'lucide-react'
 import {
   AdminMagneticButton,
@@ -99,21 +102,19 @@ const getRadiologyUrlPathForTab = (tab: string): string => {
 }
 
 function getInitialRadiologyTab(pathname?: string | null): 'worklist' | 'viewer' | 'reports' | 'archive' | 'messages' | 'settings' {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search)
+    const qTab = params.get('tab')
+    if (qTab) return normalizeRadiologyTab(qTab)
+  }
   let path = pathname
   if (!path && typeof window !== 'undefined') {
     path = window.location.pathname
   }
   if (path) {
     const segments = path.split('/').filter(Boolean)
-    if (segments.length >= 2 && segments[0] === 'radiology') {
+    if (segments.length >= 2) {
       return normalizeRadiologyTab(segments[1])
-    }
-  }
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search)
-    const tabParam = params.get('tab')
-    if (tabParam) {
-      return normalizeRadiologyTab(tabParam)
     }
   }
   return 'worklist'
@@ -223,6 +224,7 @@ export default function RadiologyDashboardPage() {
   // Profile Modal State
   const [showProfileMenu, setShowProfileMenu] = useState(false)
   const [showProfileModal, setShowProfileModal] = useState(false)
+  const [profileModalTab, setProfileModalTab] = useState<'profile' | 'password'>('profile')
   const [profileForm, setProfileForm] = useState({
     full_name: '',
     email: '',
@@ -409,31 +411,14 @@ export default function RadiologyDashboardPage() {
     const scanName = scan.scan_type || scan.scanType || 'X-Ray Chest PA'
     const matchedSample = SAMPLE_SCANS.find(s => scanName.toLowerCase().includes(s.modality.toLowerCase())) || SAMPLE_SCANS[0]
     
-    // Parse existing scan images
-    let initialImages: Array<{ name: string; type: string; url: string }> = []
+    // Parse existing real scan images (never inject fake Unsplash stock URLs into saved uploadedImages)
     const existingUrl = scan.attachment_url || scan.attachmentUrl
-    if (existingUrl) {
-      try {
-        if (existingUrl.startsWith('[')) {
-          const parsed = JSON.parse(existingUrl)
-          if (Array.isArray(parsed)) {
-            initialImages = parsed.map((item: any, idx: number) => {
-              if (typeof item === 'string') {
-                return { name: `Scan Image #${idx + 1}`, type: 'image/jpeg', url: item }
-              }
-              return item
-            })
-          }
-        } else {
-          initialImages = [{ name: 'Primary Scan', type: 'image/jpeg', url: existingUrl }]
-        }
-      } catch (e) {
-        initialImages = [{ name: 'Primary Scan', type: 'image/jpeg', url: existingUrl }]
-      }
-    }
-    if (initialImages.length === 0) {
-      initialImages = [{ name: matchedSample.title, type: 'image/jpeg', url: matchedSample.url }]
-    }
+    const parsedRealUrls = parseAttachmentUrls(existingUrl).filter(url => !isSampleStockUrl(url))
+    const initialImages: Array<{ name: string; type: string; url: string }> = parsedRealUrls.map((url, idx) => ({
+      name: `Scan Image #${idx + 1}`,
+      type: url.toLowerCase().startsWith('data:application/pdf') ? 'application/pdf' : 'image/jpeg',
+      url
+    }))
     setUploadedImages(initialImages)
     setSelectedImagePreview(initialImages[0]?.url || matchedSample.url)
 
@@ -495,21 +480,21 @@ export default function RadiologyDashboardPage() {
     setShowFindingsModal(true)
   }
 
-  // Handle Multi-file Upload (PNG, JPG, JPEG, WEBP, DICOM, PDF)
-  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle Multi-file Upload (PNG, JPG, JPEG, WEBP, DICOM, PDF) with automatic image compression
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files
     if (!files || files.length === 0) return
 
-    Array.from(files).forEach(file => {
+    const fileList = Array.from(files)
+    for (const file of fileList) {
       const isDicom = file.name.toLowerCase().endsWith('.dcm') || file.name.toLowerCase().endsWith('.dicom')
       const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-      
-      const reader = new FileReader()
-      reader.onload = (event) => {
-        const dataUrl = event.target?.result as string
+
+      try {
+        const dataUrl = await compressImageFileToDataUrl(file, 1400, 0.82)
         if (dataUrl) {
           setUploadedImages(prev => [
-            ...prev,
+            ...prev.filter(item => !isSampleStockUrl(item.url)),
             {
               name: file.name,
               type: isDicom ? 'application/dicom' : isPdf ? 'application/pdf' : file.type || 'image/jpeg',
@@ -520,9 +505,11 @@ export default function RadiologyDashboardPage() {
             setSelectedImagePreview(dataUrl)
           }
         }
+      } catch (err) {
+        console.warn('Radiology image upload failed:', err)
       }
-      reader.readAsDataURL(file)
-    })
+    }
+    e.target.value = ''
   }
 
   const handleRemoveImage = (index: number) => {
@@ -622,8 +609,13 @@ export default function RadiologyDashboardPage() {
         ? `${findingsForm.recommendations}\n\n[Radiologist Notes]: ${findingsForm.radiologist_notes}`
         : findingsForm.recommendations
 
-      const imagesArray = uploadedImages.map(img => img.url)
-      const finalAttachmentUrl = imagesArray.length > 0 ? JSON.stringify(imagesArray) : selectedImagePreview
+      const imagesArray = uploadedImages
+        .map(img => img.url)
+        .filter(url => Boolean(url) && !isSampleStockUrl(url))
+      const fallbackUrl = selectedImagePreview && !isSampleStockUrl(selectedImagePreview) ? selectedImagePreview : ''
+      const finalAttachmentUrl = imagesArray.length > 0
+        ? JSON.stringify(imagesArray)
+        : fallbackUrl
 
       const updated = await radiologyService.updateScanRequest(selectedScan.id, {
         status: 'Completed',
@@ -636,18 +628,18 @@ export default function RadiologyDashboardPage() {
         attachment_url: finalAttachmentUrl
       })
 
-      setScanRequests(prev => prev.map(s => s.id === selectedScan.id ? { ...s, ...updated, status: 'Completed' } : s))
+      setScanRequests(prev => prev.map(s => s.id === selectedScan.id ? { ...s, ...updated, status: 'Completed', attachment_url: finalAttachmentUrl } : s))
 
       const pName = selectedScan.patient_name || selectedScan.patientName || 'Patient'
 
       broadcastRealtimeEvent({
-        type: HMS_EVENTS.LAB_UPDATED,
+        type: HMS_EVENTS.RADIOLOGY_UPDATED,
         sender: techName,
         patientName: pName,
         patientId: selectedScan.patient_id || selectedScan.patientId,
         doctorName: selectedScan.doctor_name || selectedScan.doctorName,
         message: `Radiology Report finalized for ${pName} (${findingsForm.scan_type}) with ${imagesArray.length} image(s).`,
-        data: { ...selectedScan, ...updated, status: 'Completed' }
+        data: stripLargeAttachmentsForRealtime({ ...selectedScan, ...updated, status: 'Completed', attachment_url: finalAttachmentUrl })
       })
 
       playRealtimeSound('success')
@@ -1089,32 +1081,37 @@ export default function RadiologyDashboardPage() {
                       {/* Menu Actions */}
                       <div className="space-y-1">
                         <button
+                          type="button"
                           onClick={() => {
-                            setProfileForm({
-                              full_name: user?.full_name || '',
-                              email: user?.email || '',
-                              phone: user?.phone || '',
-                              avatar_url: user?.avatar_url || '',
-                              password: ''
-                            })
+                            setProfileModalTab('profile')
                             setShowProfileModal(true)
                             setShowProfileMenu(false)
                           }}
-                          className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#F5F7FC] font-semibold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors text-xs"
+                          className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors text-xs group"
                         >
-                          <div className="w-7 h-7 rounded-lg bg-[#061B3A]/10 text-[#061B3A] flex items-center justify-center shrink-0">
-                            <User className="w-3.5 h-3.5" />
-                          </div>
+                          <User className="w-4 h-4 text-[#061B3A] group-hover:text-[#F50078] shrink-0 transition-colors" />
                           <span>Edit Profile</span>
                         </button>
 
                         <button
-                          onClick={handleLogout}
-                          className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#F50078] flex items-center gap-2.5 cursor-pointer transition-colors text-xs border-t border-[#061B3A]/10 pt-2"
+                          type="button"
+                          onClick={() => {
+                            setProfileModalTab('password')
+                            setShowProfileModal(true)
+                            setShowProfileMenu(false)
+                          }}
+                          className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors text-xs group"
                         >
-                          <div className="w-7 h-7 rounded-lg bg-[#FFF0F7] text-[#F50078] flex items-center justify-center shrink-0">
-                            <LogOut className="w-3.5 h-3.5" />
-                          </div>
+                          <KeyRound className="w-4 h-4 text-[#F50078] shrink-0" />
+                          <span>Change Password</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={handleLogout}
+                          className="w-full px-3 py-2 text-left rounded-xl bg-[#FFF0F7] hover:bg-[#F50078] font-extrabold text-[#F50078] hover:text-white flex items-center gap-2.5 cursor-pointer transition-all text-xs mt-1"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
                           <span>Sign Out</span>
                         </button>
                       </div>
@@ -2446,79 +2443,14 @@ export default function RadiologyDashboardPage() {
         </div>
       )}
 
-      {/* ================= EDIT PROFILE MODAL ================= */}
-      {showProfileModal && (
-        <div className="fixed inset-0 z-[100] bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4">
-          <div className="bg-white w-[94vw] sm:w-full max-w-md rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-200 p-4 sm:p-6 space-y-4 animate-in fade-in zoom-in-95 my-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900">Edit Radiologist Profile</h3>
-              <button onClick={() => setShowProfileModal(false)} className="text-slate-400 hover:text-slate-700 font-bold">✕</button>
-            </div>
-
-            {profileSuccessMsg && (
-              <div className="p-3 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold border border-emerald-200">
-                {profileSuccessMsg}
-              </div>
-            )}
-
-            <form onSubmit={handleSaveProfile} className="space-y-3">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Full Name</label>
-                <input 
-                  type="text" 
-                  required
-                  value={profileForm.full_name} 
-                  onKeyDown={blockNumberKeyDown}
-                  onChange={e => setProfileForm({ ...profileForm, full_name: sanitizeNameInput(e.target.value) })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">Phone</label>
-                <input 
-                  type="tel" 
-                  inputMode="tel"
-                  placeholder="+252 61 XXX XXXX"
-                  value={profileForm.phone} 
-                  onKeyDown={blockLetterKeyDown}
-                  onChange={e => setProfileForm({ ...profileForm, phone: sanitizePhoneInput(e.target.value) })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">New Password</label>
-                <input 
-                  type="password" 
-                  minLength={6}
-                  placeholder="Leave blank to keep current (min 6 chars)"
-                  value={profileForm.password} 
-                  onChange={e => setProfileForm({ ...profileForm, password: e.target.value })}
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#0052CC]"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100">
-                <button 
-                  type="button" 
-                  onClick={() => setShowProfileModal(false)} 
-                  className="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 font-bold text-xs cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit" 
-                  disabled={saving}
-                  className="px-5 py-2 rounded-xl bg-[#0052CC] text-white font-bold text-xs shadow-md cursor-pointer"
-                >
-                  {saving ? 'Saving...' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* ================= UNIFIED EDIT PROFILE & PASSWORD MODAL ================= */}
+      <UserProfileSettingsModal
+        isOpen={showProfileModal}
+        onClose={() => setShowProfileModal(false)}
+        initialTab={profileModalTab}
+        userRoleHint="RADIOLOGIST"
+        portalName="Radiology & Diagnostic Imaging Portal"
+      />
 
       {/* ================= DOCTOR RADIOLOGY REQUISITION & DIAGNOSTIC REPORT MODAL ================= */}
       {showRequestModal && selectedScan && (() => {

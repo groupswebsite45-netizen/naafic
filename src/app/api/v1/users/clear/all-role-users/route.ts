@@ -3,9 +3,18 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/auth'
+import { isAdminRole } from '@/lib/userIsolation'
 
-export async function DELETE() {
+export async function DELETE(req: Request) {
   try {
+    const actor = await getCurrentUser(req)
+    if (!actor) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
+    if (!isAdminRole(actor)) {
+      return NextResponse.json({ detail: 'Forbidden: Only Administrators can clear staff accounts.' }, { status: 403 })
+    }
     await prisma.user.deleteMany({
       where: {
         email: {

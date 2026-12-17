@@ -108,7 +108,41 @@ async function handleUpdate(req: Request, idStr: string) {
 
     const testPricesVal = test_prices_json ?? testPricesJson ?? items_json ?? itemsJson
     if (testPricesVal !== undefined) {
-      updateData.test_prices_json = typeof testPricesVal === 'string' ? testPricesVal : JSON.stringify(testPricesVal)
+      // Enforce fixed Laboratory test prices from lab_test_master for billing items
+      const parsedBillItems = typeof testPricesVal === 'string'
+        ? (() => { try { return JSON.parse(testPricesVal) } catch { return null } })()
+        : testPricesVal
+      if (Array.isArray(parsedBillItems) && parsedBillItems.length > 0 && !parsedBillItems[0]?.inputType) {
+        try {
+          const masterList = await prisma.labTestMaster.findMany({
+            select: { test_name: true, test_code: true, price: true },
+          })
+          if (masterList.length > 0) {
+            let fixedSum = 0
+            const lockedItems = parsedBillItems.map((it: any) => {
+              const nameNorm = String(it?.name || it?.test_name || '').trim().toLowerCase()
+              const matched = masterList.find((m) => {
+                const mn = m.test_name.toLowerCase()
+                const mc = m.test_code.toLowerCase()
+                return mn === nameNorm || mc === nameNorm || (nameNorm && (mn.includes(nameNorm) || nameNorm.includes(mn)))
+              })
+              const fixedPrice = matched && Number(matched.price) > 0 ? Number(matched.price) : (Number(it?.price) || 0)
+              fixedSum += fixedPrice
+              return { ...it, price: fixedPrice }
+            })
+            updateData.test_prices_json = JSON.stringify(lockedItems)
+            if (fixedSum > 0) {
+              updateData.total_fee = Number(fixedSum.toFixed(2))
+            }
+          } else {
+            updateData.test_prices_json = typeof testPricesVal === 'string' ? testPricesVal : JSON.stringify(testPricesVal)
+          }
+        } catch {
+          updateData.test_prices_json = typeof testPricesVal === 'string' ? testPricesVal : JSON.stringify(testPricesVal)
+        }
+      } else {
+        updateData.test_prices_json = typeof testPricesVal === 'string' ? testPricesVal : JSON.stringify(testPricesVal)
+      }
     }
 
     // If panel_items are provided (CBC / structured panel results), they take priority
@@ -153,6 +187,14 @@ async function handleUpdate(req: Request, idStr: string) {
     // Notify ordering Doctor when laboratory results are completed
     if (status === 'Completed' || status === 'Results Ready') {
       const isUrgentLab = ['STAT', 'URGENT', 'EMERGENCY'].includes((updated.urgency || '').toUpperCase())
+      let targetDocEmail: string | null = null
+      if ((updated as any).created_by_id) {
+        const docUser = await prisma.user.findUnique({
+          where: { id: Number((updated as any).created_by_id) },
+          select: { email: true }
+        }).catch(() => null)
+        targetDocEmail = docUser?.email || null
+      }
       await prisma.notification.create({
         data: {
           title: `Lab Results Ready: ${updated.test_names || 'Diagnostic Panel'}`,
@@ -160,7 +202,7 @@ async function handleUpdate(req: Request, idStr: string) {
           type: 'LAB_RESULT',
           priority: isUrgentLab ? 'HIGH' : 'NORMAL',
           recipient_role: 'DOCTOR',
-          recipient_email: null,
+          recipient_email: targetDocEmail,
           related_entity: 'LAB_REQUEST',
           related_entity_id: String(updated.id),
           patient_id: updated.patient_id,

@@ -4,22 +4,17 @@ export const revalidate = 0
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { HOSPITAL_INFO } from '@/lib/universalPrint'
-
-const DEFAULT_SLOTS = [
-  '08:30 AM',
-  '09:00 AM',
-  '09:30 AM',
-  '10:00 AM',
-  '10:30 AM',
-  '11:00 AM',
-  '11:30 AM',
-  '02:00 PM',
-  '02:30 PM',
-  '03:00 PM',
-  '03:30 PM',
-  '04:00 PM',
-  '04:30 PM',
-]
+import {
+  DEFAULT_DOCTOR_SLOTS,
+  DEFAULT_WORKING_DAYS,
+  formatDoctorHoursSummary,
+  getAllDoctorAvailabilities,
+  getDoctorAvailability,
+  getWeekdayDisplayName,
+  getWeekdayShortFromDate,
+  normalizeSlotLabel,
+} from '@/lib/doctorAvailability'
+import { autoCancelMissedAppointments } from '@/lib/appointmentExpiry'
 
 export async function GET(req: Request) {
   try {
@@ -28,33 +23,80 @@ export async function GET(req: Request) {
     const checkDate = searchParams.get('date')?.trim()
 
     // Optional lightweight slot availability query for the booking form
+    // Each doctor controls their own ON/OFF status + custom available time slots
     if (checkDoctor && checkDate) {
+      await autoCancelMissedAppointments()
+      const matchedDoctor = await prisma.user.findFirst({
+        where: { role: 'DOCTOR', is_active: true, full_name: checkDoctor },
+        select: { id: true, full_name: true },
+      })
+
+      const docAvail = await getDoctorAvailability(
+        matchedDoctor?.id ?? null,
+        matchedDoctor?.full_name || checkDoctor
+      )
+
+      if (!docAvail.is_available || docAvail.available_slots.length === 0) {
+        return NextResponse.json({
+          doctor: checkDoctor,
+          date: checkDate,
+          isAvailable: false,
+          workingDays: docAvail.working_days,
+          hoursSummary: docAvail.hours_summary,
+          unavailableNote: docAvail.unavailable_note || '',
+          slots: [],
+        })
+      }
+
+      const requestedDay = getWeekdayShortFromDate(checkDate)
+      if (requestedDay && docAvail.working_days.length > 0 && !docAvail.working_days.includes(requestedDay)) {
+        const dayDisplay = getWeekdayDisplayName(requestedDay)
+        return NextResponse.json({
+          doctor: checkDoctor,
+          date: checkDate,
+          isAvailable: false,
+          dayOff: true,
+          dayName: dayDisplay,
+          workingDays: docAvail.working_days,
+          hoursSummary: docAvail.hours_summary,
+          unavailableNote: `${checkDoctor} does not work on ${dayDisplay}. Available days: ${docAvail.working_days.join(', ')}.`,
+          slots: [],
+        })
+      }
+
       const existing = await prisma.appointment.findMany({
         where: {
           doctor_name: checkDoctor,
           appointment_time: { startsWith: checkDate },
-          status: { notIn: ['Cancelled', 'Cancelled (Refunded)', 'No Show'] },
+          status: { notIn: ['Cancelled', 'Cancelled (Refunded)', 'No Show', 'Completed'] },
         },
         select: { appointment_time: true },
       })
 
-      const bookedTimes = existing.map((a) => {
-        const raw = (a.appointment_time || '').trim()
-        return raw.startsWith(checkDate) ? raw.slice(checkDate.length).trim() : raw
-      })
+      const bookedTimes = new Set(
+        existing.map((a) => {
+          const raw = (a.appointment_time || '').trim()
+          const t = raw.startsWith(checkDate) ? raw.slice(checkDate.length).trim() : raw
+          return normalizeSlotLabel(t)
+        })
+      )
 
       return NextResponse.json({
         doctor: checkDoctor,
         date: checkDate,
-        slots: DEFAULT_SLOTS.map((time) => ({
+        isAvailable: true,
+        workingDays: docAvail.working_days,
+        hoursSummary: docAvail.hours_summary,
+        unavailableNote: '',
+        slots: docAvail.available_slots.map((time) => ({
           time,
-          available: !bookedTimes.includes(time),
+          available: !bookedTimes.has(normalizeSlotLabel(time)),
         })),
       })
     }
 
     // Parallel live queries for real public hospital overview
-    const [doctors, labTests, wardBedsCount, medicinesCount, publicNotices] = await Promise.all([
+    const [doctors, labTests, wardBedsCount, medicinesCount, publicNotices, availabilityMap] = await Promise.all([
       prisma.user.findMany({
         where: { role: 'DOCTOR', is_active: true },
         select: {
@@ -80,6 +122,7 @@ export async function GET(req: Request) {
         orderBy: { id: 'desc' },
         take: 6,
       }).catch(() => []),
+      getAllDoctorAvailabilities().catch(() => new Map()),
     ])
 
     // Filter out internal staff-only notices so only public/community notices show
@@ -120,13 +163,24 @@ export async function GET(req: Request) {
         medicinesCount,
         departmentsCount: departments.length,
       },
-      doctors: doctors.map((d) => ({
-        id: d.id,
-        name: d.full_name,
-        department: d.department || 'General Medicine',
-        avatarUrl: d.avatar_url || '',
-        status: d.status || 'Active',
-      })),
+      doctors: doctors.map((d) => {
+        const av = availabilityMap.get(d.id)
+        const isAvailableForBooking = av ? Boolean(av.is_available && av.available_slots.length > 0 && av.working_days.length > 0) : true
+        const slotsArr = av ? av.available_slots : [...DEFAULT_DOCTOR_SLOTS]
+        const daysArr = av ? av.working_days : [...DEFAULT_WORKING_DAYS]
+        return {
+          id: d.id,
+          name: d.full_name,
+          department: d.department || 'General Medicine',
+          avatarUrl: d.avatar_url || '',
+          status: d.status || 'Active',
+          isAvailableForBooking,
+          unavailableNote: av?.unavailable_note || '',
+          availableSlots: slotsArr,
+          workingDays: daysArr,
+          hoursSummary: isAvailableForBooking ? formatDoctorHoursSummary(slotsArr) : 'Not Available',
+        }
+      }),
       departments,
       labTests: labTests.slice(0, 12).map((t) => ({
         name: t.test_name,
@@ -140,7 +194,7 @@ export async function GET(req: Request) {
         content: n.content,
         date: n.date_stamp,
       })),
-      availableSlots: DEFAULT_SLOTS,
+      availableSlots: [...DEFAULT_DOCTOR_SLOTS],
     })
   } catch (err: any) {
     console.error('Public hospital-info error:', err)

@@ -18,6 +18,7 @@ import { validateBloodPressure, validateVitalSign, validateSelect, validateText 
 import HospitalMessagingDashboard from '@/components/HospitalMessagingDashboard'
 import { useUnreadMessagesCount } from '@/lib/useUnreadMessagesCount'
 import HospitalNotificationCenter from '@/components/HospitalNotificationCenter'
+import UserProfileSettingsModal from '@/components/UserProfileSettingsModal'
 import {
   BedDouble,
   MessageSquare,
@@ -46,6 +47,8 @@ import {
   Plus,
   User,
   ChevronRight,
+  ChevronDown,
+  KeyRound,
   CheckCircle2,
 } from 'lucide-react'
 import {
@@ -77,21 +80,19 @@ const getNurseUrlPathForTab = (tab: string): string => {
 }
 
 function getInitialNurseTab(pathname?: string | null): string {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search)
+    const qTab = params.get('tab')
+    if (qTab) return normalizeNurseTab(qTab)
+  }
   let path = pathname
   if (!path && typeof window !== 'undefined') {
     path = window.location.pathname
   }
   if (path) {
     const segments = path.split('/').filter(Boolean)
-    if (segments.length >= 2 && segments[0] === 'nurse') {
+    if (segments.length >= 2) {
       return normalizeNurseTab(segments[1])
-    }
-  }
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search)
-    const tabParam = params.get('tab')
-    if (tabParam) {
-      return normalizeNurseTab(tabParam)
     }
   }
   return 'overview'
@@ -125,6 +126,9 @@ export default function NurseDashboardPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(false)
   const [showMobileSearch, setShowMobileSearch] = useState<boolean>(false)
+  const [showProfileMenu, setShowProfileMenu] = useState<boolean>(false)
+  const [showProfileModal, setShowProfileModal] = useState<boolean>(false)
+  const [profileModalTab, setProfileModalTab] = useState<'profile' | 'password'>('profile')
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
@@ -916,18 +920,96 @@ export default function NurseDashboardPage() {
                 buttonClassName="!bg-white/10 hover:!bg-[#F50078] !text-white !border-white/15 !rounded-xl"
               />
 
-              {/* User Profile Avatar */}
-              <div className="flex items-center gap-2 pl-2 border-l border-white/15">
-                <UserAvatar
-                  name={nurseName}
-                  src={(user as any)?.avatar_url}
-                  role="NURSE"
-                  size="sm"
-                />
-                <div className="hidden xl:block text-left">
-                  <div suppressHydrationWarning className="text-xs font-bold text-white leading-tight">{nurseName}</div>
-                  <div suppressHydrationWarning className="text-[10px] text-[#FF2A92] font-extrabold">{user?.department || 'Inpatient Nursing'}</div>
-                </div>
+              {/* User Profile Dropdown */}
+              <div className="relative pl-2 border-l border-white/15">
+                <button
+                  type="button"
+                  onClick={() => setShowProfileMenu((prev) => !prev)}
+                  className="flex items-center gap-2 px-2 py-1 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 hover:border-[#F50078]/50 transition-all cursor-pointer group"
+                >
+                  <div className="ring-2 ring-[#F50078]/60 rounded-full">
+                    <UserAvatar
+                      name={nurseName}
+                      src={(user as any)?.avatar_url}
+                      role="NURSE"
+                      size="sm"
+                    />
+                  </div>
+                  <div className="hidden xl:block text-left">
+                    <div suppressHydrationWarning className="text-xs font-bold text-white leading-tight truncate max-w-[130px]">{nurseName}</div>
+                    <div suppressHydrationWarning className="text-[10px] text-[#FF2A92] font-extrabold">{user?.department || 'Inpatient Nursing'}</div>
+                  </div>
+                  <ChevronDown className={`w-3.5 h-3.5 text-white/70 group-hover:text-[#F50078] hidden sm:block transition-transform duration-200 ${showProfileMenu ? 'rotate-180 text-[#F50078]' : ''}`} />
+                </button>
+
+                {showProfileMenu && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setShowProfileMenu(false)}
+                      aria-hidden="true"
+                    />
+                    <div className="absolute right-0 mt-2.5 w-64 max-w-[calc(100vw-24px)] bg-white border border-[#061B3A]/15 rounded-2xl shadow-[0_20px_50px_rgba(6,27,58,0.22)] p-2 z-50 text-xs text-[#061B3A] animate-in fade-in zoom-in-95 duration-150">
+                      <div className="p-3 rounded-xl bg-[#061B3A] text-white mb-1.5 flex items-center gap-3">
+                        <UserAvatar
+                          name={nurseName}
+                          src={(user as any)?.avatar_url}
+                          role="NURSE"
+                          size="md"
+                          className="ring-2 ring-[#F50078]/60 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-extrabold text-white truncate text-xs">{nurseName}</div>
+                          <div className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full bg-[#F50078] text-white text-[9px] font-black uppercase tracking-wider">
+                            NURSE
+                          </div>
+                          <div className="text-[10.5px] text-white/70 truncate mt-1">{user?.email || 'nurse@hospital.com'}</div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileModalTab('profile')
+                            setShowProfileMenu(false)
+                            setShowProfileModal(true)
+                          }}
+                          className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
+                        >
+                          <User className="w-4 h-4 text-[#061B3A] group-hover:text-[#F50078] shrink-0 transition-colors" />
+                          <span>Edit Profile</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileModalTab('password')
+                            setShowProfileMenu(false)
+                            setShowProfileModal(true)
+                          }}
+                          className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
+                        >
+                          <KeyRound className="w-4 h-4 text-[#F50078] shrink-0" />
+                          <span>Change Password</span>
+                        </button>
+                      </div>
+
+                      <div className="pt-1.5 mt-1.5 border-t border-[#061B3A]/10">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowProfileMenu(false)
+                            logout()
+                          }}
+                          className="w-full px-3 py-2 text-left rounded-xl bg-[#FFF0F7] hover:bg-[#F50078] text-[#F50078] hover:text-white font-extrabold text-xs flex items-center gap-2.5 cursor-pointer transition-all"
+                        >
+                          <LogOut className="w-4 h-4 shrink-0" />
+                          <span>Sign Out</span>
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </header>
@@ -6375,8 +6457,11 @@ export default function NurseDashboardPage() {
               onSubmit={async (e: any) => {
                 e.preventDefault()
                 const fd = new FormData(e.target)
+                const selectedPid = String(fd.get('patient_id') || '')
+                const matchedPat = patients.find(p => String(p.patient_id) === selectedPid)
                 const payload = {
-                  patient_id: fd.get('patient_id'),
+                  patient_id: selectedPid,
+                  admission_id: matchedPat?.admission_id || modalTargetPatient?.admission_id || undefined,
                   patient_condition: fd.get('patient_condition'),
                   med_instructions: fd.get('med_instructions'),
                   follow_up_instructions: fd.get('follow_up_instructions'),
@@ -7310,6 +7395,15 @@ export default function NurseDashboardPage() {
           onClose={() => setPrintableRecordModal(null)}
         />
       )}
+
+      {/* Universal User Profile & Settings Modal */}
+      <UserProfileSettingsModal
+        isOpen={showProfileModal}
+        onClose={() => setShowProfileModal(false)}
+        initialTab={profileModalTab}
+        userRoleHint="NURSE"
+        portalName="Inpatient Nursing Portal"
+      />
       </div>
     </PortalPrivacyGuard>
   )

@@ -4,6 +4,7 @@ export const revalidate = 0
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getCurrentUser } from '@/lib/auth'
+import { isAdminRole } from '@/lib/userIsolation'
 import { validateNonNumericText, validateAmount, validateFutureExpiryDate, getLocalIsoDate } from '@/lib/validation'
 
 function normalizeMedicineIdentity(
@@ -202,7 +203,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const currentUser = await getCurrentUser(req).catch(() => null)
-    const isAdmin = currentUser?.role === 'ADMIN'
+    const isAdmin = Boolean(currentUser && isAdminRole(currentUser))
     if (!isAdmin) {
       return NextResponse.json(
         { detail: 'Forbidden: Pharmacists cannot manually register medicines or add stock. Please submit a Reorder Request to Hospital Administration.' },

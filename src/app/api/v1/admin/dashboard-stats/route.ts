@@ -1,12 +1,21 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getPaymentSourceBalances } from '@/lib/paymentSourceService'
+import { getCurrentUser } from '@/lib/auth'
+import { isAdminRole } from '@/lib/userIsolation'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
+    const actor = await getCurrentUser(req)
+    if (!actor) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
+    if (!isAdminRole(actor)) {
+      return NextResponse.json({ detail: 'Forbidden: Admin access required' }, { status: 403 })
+    }
     const today = new Date()
     today.setHours(0, 0, 0, 0)
 
@@ -65,7 +74,8 @@ export async function GET() {
         _sum: { amount: true },
         where: {
           NOT: { is_void: true },
-          status: { in: ['Paid', 'PAID', 'Completed', 'COMPLETED'] },
+          OR: [{ service_type: null }, { service_type: { not: 'PHARMACY_DEBT' } }],
+          status: { in: ['Paid', 'PAID', 'Completed', 'COMPLETED', 'Partial', 'Partially Paid'] },
           amount: { gt: 0 }
         }
       }).catch(() => ({ _sum: { amount: 0 } })),
@@ -73,8 +83,9 @@ export async function GET() {
         _sum: { amount: true },
         where: {
           NOT: { is_void: true },
+          OR: [{ service_type: null }, { service_type: { not: 'PHARMACY_DEBT' } }],
           created_at: { gte: today },
-          status: { in: ['Paid', 'PAID', 'Completed', 'COMPLETED'] },
+          status: { in: ['Paid', 'PAID', 'Completed', 'COMPLETED', 'Partial', 'Partially Paid'] },
           amount: { gt: 0 }
         }
       }).catch(() => ({ _sum: { amount: 0 } })),
@@ -82,8 +93,9 @@ export async function GET() {
         _sum: { amount: true },
         where: {
           NOT: { is_void: true },
+          OR: [{ service_type: null }, { service_type: { not: 'PHARMACY_DEBT' } }],
           created_at: { gte: monthStart },
-          status: { in: ['Paid', 'PAID', 'Completed', 'COMPLETED'] },
+          status: { in: ['Paid', 'PAID', 'Completed', 'COMPLETED', 'Partial', 'Partially Paid'] },
           amount: { gt: 0 }
         }
       }).catch(() => ({ _sum: { amount: 0 } })),

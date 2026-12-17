@@ -56,9 +56,21 @@ export async function POST(req: Request) {
       }
     }
 
-    const rawPwd = password ? String(password) : '123'
+    const rawPwd = password ? String(password).trim() : ''
+    if (rawPwd.length < 4) {
+      return NextResponse.json(
+        { detail: 'Password must be at least 4 characters long.' },
+        { status: 400 }
+      )
+    }
     const hashedPassword = await hashPassword(rawPwd)
-    const roleEnum = parseUserRole(role)
+    const roleEnum = role ? parseUserRole(role) : 'RECEPTIONIST'
+    if (roleEnum === 'SUPER_ADMIN' || roleEnum === 'ADMIN') {
+      return NextResponse.json(
+        { detail: 'Forbidden: Administrator accounts cannot be created via public registration.' },
+        { status: 403 }
+      )
+    }
 
     const newUser = await prisma.user.create({
       data: {
@@ -71,7 +83,7 @@ export async function POST(req: Request) {
         avatar_url: avatar_url || null,
         status: 'Active',
         is_active: true,
-        is_superuser: roleEnum === 'SUPER_ADMIN' || roleEnum === 'ADMIN'
+        is_superuser: false
       }
     })
 

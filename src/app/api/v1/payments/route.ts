@@ -30,13 +30,16 @@ export async function GET(req: Request) {
         const ownedIds = await getReceptionistOwnedPatientIds(user.id)
         andConditions.push({
           AND: [
-            { NOT: { department: 'Pharmacy' } },
+            { OR: [{ department: null }, { department: { not: 'Pharmacy' } }] },
             {
-              NOT: {
-                service_type: {
-                  in: ['PRESCRIPTION_BILLING', 'POS_SALE', 'OTC_SALE', 'PHARMACY_DEBT', 'DEBT_REPAYMENT']
+              OR: [
+                { service_type: null },
+                {
+                  service_type: {
+                    notIn: ['PRESCRIPTION_BILLING', 'POS_SALE', 'OTC_SALE', 'PHARMACY_DEBT', 'DEBT_REPAYMENT']
+                  }
                 }
-              }
+              ]
             },
             {
               OR: [
@@ -252,8 +255,13 @@ export async function POST(req: Request) {
     const cleanRelatedId = (related_id || relatedId) ? String(related_id || relatedId).trim().slice(0, 100) : null
     const cleanVisitId = (visit_id || visitId) ? String(visit_id || visitId).trim().slice(0, 50) : null
     const cleanPatientId = (patient_id || patientId) ? String(patient_id || patientId).trim().slice(0, 100) : null
-    const cleanDepartment = department ? String(department).trim().slice(0, 255) : null
-    const cleanServiceType = rawSvcType ? rawSvcType.slice(0, 50) : (cleanDepartment ? cleanDepartment.slice(0, 50) : 'Registration')
+    const isRegPayment = isRegistration || invNo.toUpperCase().startsWith('INV-REG-')
+    const cleanDepartment = department
+      ? String(department).trim().slice(0, 255)
+      : (isPharmacy ? 'Pharmacy' : (isRegPayment ? 'Registration' : 'General'))
+    const cleanServiceType = rawSvcType
+      ? (rawSvcType === 'General' && isRegPayment ? 'Registration' : rawSvcType.slice(0, 50))
+      : (isRegPayment ? 'Registration' : cleanDepartment.slice(0, 50))
 
     // Extract diagnostic order tokens (e.g. LAB-12, RAD-5) so single & unified payments never double-charge the same order
     const extractOrderTokens = (rel: string | null, dept: string | null): string[] => {
@@ -408,6 +416,25 @@ export async function POST(req: Request) {
             }).catch(() => {})
           }
 
+          await tx.financeTransaction.create({
+            data: {
+              transaction_no: `TXN-PAY-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`,
+              patient_id: cleanPatientId || up.patient_id || null,
+              patient_name: pName,
+              type: 'PAYMENT_RECEIVED',
+              action_performed: `${cleanServiceType || 'Service'} Payment Collected ($${Math.abs(finalAmount).toFixed(2)})`,
+              reference_no: invNo,
+              debit: Math.abs(finalAmount),
+              credit: 0,
+              net_amount: Math.abs(finalAmount),
+              payment_method: finalMethod,
+              staff_name: collectorName || user.full_name || user.email || 'Reception Staff',
+              staff_role: collectorRole || actorRole || String(user.role),
+              department: cleanDepartment || 'General',
+              notes: `${(services_summary || servicesSummary || up.services_summary || cleanServiceType).slice(0, 250)} [${invNo}]`
+            }
+          }).catch(() => {})
+
           await tx.auditLog.create({
             data: {
               user_name: collectorName || user.full_name || user.email,
@@ -428,10 +455,10 @@ export async function POST(req: Request) {
           patient_id: patient_id || patientId ? String(patient_id || patientId).trim().slice(0, 100) : null,
           visit_id: visit_id || visitId ? String(visit_id || visitId).trim().slice(0, 50) : null,
           doctor_name: doctor_name || doctorName ? String(doctor_name || doctorName).trim().slice(0, 255) : null,
-          department: department ? String(department).trim().slice(0, 255) : null,
+          department: cleanDepartment,
           invoice_no: invNo,
           receipt_no: body.receipt_no || body.receiptNo || null,
-          service_type: service_type || serviceType ? String(service_type || serviceType).trim().slice(0, 50) : (department ? String(department).trim().slice(0, 50) : 'Registration'),
+          service_type: cleanServiceType,
           related_id: related_id || relatedId ? String(related_id || relatedId).trim().slice(0, 100) : null,
           services_summary: services_summary || servicesSummary ? String(services_summary || servicesSummary).trim().slice(0, 500) : 'Registration & Card Fee',
           items_json: itemsStr,
@@ -448,8 +475,27 @@ export async function POST(req: Request) {
         }
       })
 
-      // Only write audit log if money was actually collected or refunded (never for pending invoices)
-      if (isPaidOrRefund) {
+      // Sync FinanceTransaction + AuditLog whenever money was actually collected or refunded
+      if (isPaidOrRefund && Math.abs(finalAmount) > 0) {
+        await tx.financeTransaction.create({
+          data: {
+            transaction_no: `TXN-PAY-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`,
+            patient_id: cleanPatientId || null,
+            patient_name: pName,
+            type: isRefund ? 'REFUND' : 'PAYMENT_RECEIVED',
+            action_performed: `${isRefund ? 'Refund' : cleanServiceType} ($${Math.abs(finalAmount).toFixed(2)})`,
+            reference_no: invNo,
+            debit: isRefund ? 0 : Math.abs(finalAmount),
+            credit: isRefund ? Math.abs(finalAmount) : 0,
+            net_amount: isRefund ? -Math.abs(finalAmount) : Math.abs(finalAmount),
+            payment_method: finalMethod,
+            staff_name: collectorName || user.full_name || user.email || 'Reception Staff',
+            staff_role: collectorRole || actorRole || String(user.role),
+            department: cleanDepartment,
+            notes: `${(services_summary || servicesSummary || cleanServiceType).slice(0, 250)} [${invNo}]`
+          }
+        }).catch(() => {})
+
         await tx.auditLog.create({
           data: {
             user_name: collectorName || user.full_name || user.email,

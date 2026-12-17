@@ -80,10 +80,15 @@ export async function POST(req: Request) {
       }
     }
 
+    const resolvedAdmissionId =
+      (admission_id && String(admission_id).trim()) ||
+      activeAdm?.admission_id ||
+      `ADM-${String(patient_id).trim()}`
+
     const record = await prisma.nursingDischarge.create({
       data: {
-        patient_id,
-        admission_id: admission_id || null,
+        patient_id: String(patient_id),
+        admission_id: resolvedAdmissionId,
         final_vitals_json: typeof final_vitals_json === 'string' ? final_vitals_json : JSON.stringify(final_vitals_json || {}),
         patient_condition: patient_condition || 'Stable for discharge',
         med_instructions: med_instructions || 'Discharge medications reviewed and handed over',

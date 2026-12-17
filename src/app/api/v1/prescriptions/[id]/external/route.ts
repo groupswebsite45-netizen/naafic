@@ -29,7 +29,7 @@ export async function POST(
     const requestedItemIds: number[] = Array.isArray(body.item_ids)
       ? body.item_ids.map((x: any) => Number(x)).filter((n: number) => !isNaN(n))
       : []
-    const reasonText = String(body.reason || 'Out of stock in Hospital Pharmacy — Referred to External Pharmacy with Doctor Prescription').trim()
+    const reasonText = String(body.reason || 'Patient opted to purchase prescribed medication at an external pharmacy ($0 hospital pharmacy fee)').trim()
     const staffName = user.full_name || user.email || 'Hospital Staff'
 
     const existing = await prisma.prescription.findUnique({
@@ -131,13 +131,18 @@ export async function POST(
 
       if (linkedPayment) {
         if (allExternal || hospitalTotal <= 0) {
-          await tx.payment.update({
-            where: { id: linkedPayment.id },
+          await tx.payment.updateMany({
+            where: {
+              OR: [
+                { id: linkedPayment.id },
+                { related_id: String(rxId), department: 'Pharmacy', status: { in: ['Pending', 'PENDING'] } }
+              ]
+            },
             data: {
               status: 'Cancelled',
               amount: 0,
               subtotal: 0,
-              services_summary: `Referred to External Pharmacy (Out of Stock): ${referredNames.join(', ')}`.slice(0, 490)
+              services_summary: `External Pharmacy Purchase ($0 Hospital Fee): ${referredNames.join(', ')}`.slice(0, 490)
             }
           })
         } else {

@@ -20,9 +20,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ detail: 'No file provided' }, { status: 400 })
     }
 
-    // Validate mime type
-    if (!file.type.startsWith('image/')) {
-      return NextResponse.json({ detail: 'Only image files are allowed' }, { status: 400 })
+    // Validate mime type and extension whitelist (no SVG/HTML uploads)
+    const allowedMimeToExt: Record<string, string> = {
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/png': '.png',
+      'image/webp': '.webp'
+    }
+    const safeExt = allowedMimeToExt[(file.type || '').toLowerCase()]
+    if (!safeExt) {
+      return NextResponse.json({ detail: 'Only JPG, PNG, and WebP image files are allowed.' }, { status: 400 })
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      return NextResponse.json({ detail: 'Image exceeds maximum size of 5MB.' }, { status: 400 })
     }
 
     const bytes = await file.arrayBuffer()
@@ -31,8 +41,7 @@ export async function POST(req: Request) {
     const uploadDir = path.join(process.cwd(), 'public', 'uploads')
     await fs.mkdir(uploadDir, { recursive: true })
 
-    const ext = path.extname(file.name) || '.jpg'
-    const cleanFilename = `avatar_${user.id}_${Date.now()}${ext}`
+    const cleanFilename = `avatar_${user.id}_${Date.now()}${safeExt}`
     const filePath = path.join(uploadDir, cleanFilename)
 
     await fs.writeFile(filePath, buffer)

@@ -168,7 +168,7 @@ export default function PrintableMedicalRecordsModal({
                 {deliveryData?.baby_name || `Baby of ${deliveryData?.mother_name || patient.full_name}`}
               </h2>
               <p className="text-[11px] font-semibold text-slate-600">
-                Delivery ID: <strong className="text-slate-900">{deliveryData?.delivery_id || 'DEL-2026-001'}</strong> • Registered in Somali American Hospital Birth Registry
+                Delivery ID: <strong className="text-slate-900">{deliveryData?.delivery_id || 'DEL-2026-001'}</strong> • Registered in NAAFIC Specialist Hospital Birth Registry
               </p>
             </div>
 
@@ -432,7 +432,7 @@ export default function PrintableMedicalRecordsModal({
               <div className="border border-blue-300 bg-blue-50/50 rounded-xl p-3">
                 <span className="text-[10px] font-black uppercase text-[#0D4ED8] block">Follow-up Appointment</span>
                 <span className="font-bold text-slate-900 block mt-1">Date: In 7 Days ({new Date(Date.now() + 7 * 86400000).toLocaleDateString()})</span>
-                <span className="text-slate-600 text-[11px]">Location: Somali American Outpatient Clinic Room 04 with Dr. Mohamed Warsame</span>
+                <span className="text-slate-600 text-[11px]">Location: NAAFIC Specialist Hospital Outpatient Clinic Room 04 with Dr. Mohamed Warsame</span>
               </div>
               <div className="border border-rose-300 bg-rose-50/50 rounded-xl p-3">
                 <span className="text-[10px] font-black uppercase text-rose-700 block">⚠️ Urgent Red-Flag Warnings</span>

@@ -155,7 +155,8 @@ export async function syncDueAppointmentsToDoctorQueue() {
 
         const existingQueue = await prisma.queueVisit.findFirst({
           where: {
-            OR: matchConditions
+            OR: matchConditions,
+            status: { notIn: ['Completed', 'COMPLETED', 'Cancelled', 'CANCELLED', 'Discharged', 'DISCHARGED'] }
           },
           orderBy: { id: 'desc' }
         })

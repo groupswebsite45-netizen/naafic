@@ -5343,7 +5343,7 @@ export default function InventoryPage() {
                   <label className="block text-[10.5px] font-bold uppercase text-slate-700 mb-1">Address</label>
                   <input
                     type="text"
-                    placeholder="e.g. Mogadishu, Hodan District"
+                    placeholder="e.g. Ceelsacudi, Horseed, Abudwak"
                     value={supplierForm.address}
                     onChange={e => setSupplierForm({ ...supplierForm, address: e.target.value })}
                     className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900 focus:outline-none"

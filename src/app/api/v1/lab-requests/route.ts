@@ -10,6 +10,9 @@ import { isAdminRole, getNormalizedRole, getStaffNameVariants, getReceptionistOw
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const { searchParams } = new URL(req.url)
     const skip = parseInt(searchParams.get('skip') || '0', 10)
     const limit = parseInt(searchParams.get('limit') || '500', 10)
@@ -59,6 +62,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const body = await req.json()
     const {
       patient_name,
@@ -119,7 +125,7 @@ export async function POST(req: Request) {
     const existingActiveLab = await prisma.labRequest.findFirst({
       where: {
         patient_id: pId,
-        status: { notIn: ['Completed', 'COMPLETED', 'Cancelled', 'CANCELLED'] }
+        status: { notIn: ['Completed', 'COMPLETED', 'Prescribed', 'PRESCRIBED', 'Archived', 'ARCHIVED', 'Cancelled', 'CANCELLED'] }
       },
       orderBy: { id: 'desc' }
     })
@@ -169,11 +175,17 @@ export async function POST(req: Request) {
       return NextResponse.json(updated, { status: 200 })
     }
 
+    const rawDoc = String(doctor_name || doctorName || '').trim()
+    const isGenericDoc = !rawDoc || ['general physician', 'attending physician', 'attending doctor', 'hospital physician', 'hospital doctor', 'doctor'].includes(rawDoc.toLowerCase())
+    const resolvedDoctorName = (user && getNormalizedRole(user) === 'DOCTOR' && user.full_name && isGenericDoc)
+      ? user.full_name
+      : (rawDoc && !isGenericDoc ? rawDoc : (user?.full_name || 'Attending Physician'))
+
     const newRequest = await prisma.labRequest.create({
       data: {
         patient_name: pName,
         patient_id: pId,
-        doctor_name: doctor_name || doctorName || user?.full_name || 'Attending Physician',
+        doctor_name: resolvedDoctorName,
         created_by_id: user?.id || null,
         test_names: tNames,
         requested_date: reqDate,
@@ -194,7 +206,7 @@ export async function POST(req: Request) {
     await prisma.notification.create({
       data: {
         title: isUrgentLab ? `URGENT Lab Order: ${tNames}` : `New Lab Order: ${tNames}`,
-        message: `${isUrgentLab ? 'Urgent' : 'New'} laboratory test (${tNames}) ordered for ${pName} (${pId}) by ${doctor_name || doctorName || 'Attending Physician'}.`,
+        message: `${isUrgentLab ? 'Urgent' : 'New'} laboratory test (${tNames}) ordered for ${pName} (${pId}) by ${resolvedDoctorName}.`,
         type: 'LAB',
         priority: isUrgentLab ? 'CRITICAL' : 'NORMAL',
         recipient_role: 'LAB_TECHNICIAN',

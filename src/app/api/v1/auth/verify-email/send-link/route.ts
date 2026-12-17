@@ -35,7 +35,7 @@ export async function POST(req: Request) {
     await setVerificationToken(targetEmail, plainToken, 15 * 60 * 1000) // 15 mins
 
     // 4. Send Verification Link Email
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://somaliamerican.somroyaltech.com'
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'https://naafic.164.68.126.77.sslip.io'
     const verificationUrl = `${appUrl}/verify-email?token=${plainToken}&email=${encodeURIComponent(targetEmail)}`
     const mailResult = await sendVerificationLinkEmail(targetEmail, verificationUrl)
 

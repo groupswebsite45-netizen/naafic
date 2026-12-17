@@ -397,27 +397,29 @@ export async function POST(req: Request) {
         )
       }
 
-      await prisma.$executeRawUnsafe(`
-        INSERT INTO postnatal_checks (
-          mother_id, mother_name, baby_id, hours_postpartum,
-          fundal_height, lochia_amount, perineum_status, pph_risk_level,
-          blood_pressure, pulse, temperature, baby_feeding_method,
-          baby_temperature, baby_cry_tone, meconium_passed, urine_passed,
-          nurse_name, notes
-        ) VALUES (
-          ?, ?, ?, ?,
-          ?, ?, ?, ?,
-          ?, ?, ?, ?,
-          ?, ?, ?, ?,
-          ?, ?
-        )
-      `,
-        mother_id, mother_name, baby_id || null, Number(hours_postpartum) || 2,
-        fundal_height, lochia_amount, perineum_status, pph_risk_level,
-        blood_pressure, Number(pulse) || 78, Number(temperature) || 98.4, baby_feeding_method,
-        Number(baby_temperature) || 98.6, baby_cry_tone, meconium_passed ? 1 : 0, urine_passed ? 1 : 0,
-        nurse_name, notes || null
-      )
+      await prisma.postnatalCheck.create({
+        data: {
+          mother_id: String(mother_id),
+          mother_name: String(mother_name),
+          baby_id: baby_id ? String(baby_id) : null,
+          hours_postpartum: Number(hours_postpartum) || 2,
+          fundal_height: String(fundal_height),
+          lochia_amount: String(lochia_amount),
+          perineum_status: String(perineum_status),
+          pph_risk_level: String(pph_risk_level),
+          blood_pressure: String(blood_pressure),
+          pulse: Number(pulse) || 78,
+          temperature: Number(temperature) || 98.4,
+          newborn_feeding: String(baby_feeding_method || 'Exclusive Breastfeeding'),
+          examined_by: String(nurse_name),
+          notes: [
+            notes ? String(notes).trim() : '',
+            baby_cry_tone ? `Cry/Tone: ${baby_cry_tone}` : '',
+            baby_temperature ? `Baby Temp: ${baby_temperature}°F` : '',
+            `Meconium: ${meconium_passed ? 'Passed' : 'Pending'}, Urine: ${urine_passed ? 'Passed' : 'Pending'}`
+          ].filter(Boolean).join(' | ')
+        }
+      })
 
       return NextResponse.json({
         success: true,

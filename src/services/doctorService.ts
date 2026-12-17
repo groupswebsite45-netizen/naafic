@@ -11,7 +11,7 @@ export const doctorService = {
     const payload = {
       patient_name: data.patientName || data.patient_name,
       patient_id: data.patientId || data.patient_id,
-      doctor_name: data.doctorName || data.doctor_name || 'General Physician',
+      doctor_name: data.doctorName || data.doctor_name || undefined,
       visit_id: data.visitId || data.visit_id || null,
       medication: data.medication || (data.items && data.items.length > 0 ? `${data.items.length} Medicines` : 'Prescription Medication'),
       dosage: data.dosage || 'As directed',
@@ -53,7 +53,7 @@ export const doctorService = {
     const payload = {
       patient_name: data.patientName || data.patient_name,
       patient_id: data.patientId || data.patient_id,
-      doctor_name: data.doctorName || data.doctor_name || 'General Physician',
+      doctor_name: data.doctorName || data.doctor_name || undefined,
       test_names: data.testNames || data.test_names,
       requested_date: data.requestedDate || data.requested_date || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
       status: data.status || 'Pending',
@@ -89,7 +89,7 @@ export const doctorService = {
     const payload = {
       patient_name: data.patientName || data.patient_name,
       patient_id: data.patientId || data.patient_id,
-      doctor_name: data.doctorName || data.doctor_name || 'General Physician',
+      doctor_name: data.doctorName || data.doctor_name || undefined,
       diagnosis: data.diagnosis,
       clinical_notes: data.notes || data.clinical_notes,
       referral_dept: data.referralDept || data.referral_dept || null,
@@ -142,7 +142,7 @@ export const doctorService = {
     const payload = {
       patient_name: data.patientName || data.patient_name,
       patient_id: data.patientId || data.patient_id,
-      doctor_name: data.doctorName || data.doctor_name || 'General Physician',
+      doctor_name: data.doctorName || data.doctor_name || undefined,
       scan_type: data.scanType || data.scan_type || data.test_names || 'X-Ray Chest PA',
       body_part: data.bodyPart || data.body_part || 'Chest',
       clinical_reason: data.clinicalReason || data.clinical_reason || 'Clinical Consultation Evaluation',

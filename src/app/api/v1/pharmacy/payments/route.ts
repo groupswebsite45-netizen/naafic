@@ -248,7 +248,17 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const totalCollected = allPayments.reduce((sum, p) => sum + (p.status === 'Paid' ? Number(p.amount) : Number(p.paid_amount || 0)), 0)
+    const totalCollected = Number(
+      allPayments
+        .filter(p => {
+          const st = String(p.status || '').toLowerCase()
+          const svc = String(p.service_type || '').toUpperCase()
+          if (svc === 'PHARMACY_DEBT') return false
+          return ['paid', 'completed', 'partial', 'partially paid'].includes(st) && Number(p.amount || 0) > 0
+        })
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0)
+        .toFixed(2)
+    )
 
     return NextResponse.json({
       success: true,
@@ -320,19 +330,24 @@ export async function POST(request: NextRequest) {
     const pharmacist = currentUser.full_name || currentUser.email || 'Pharmacy Staff'
     const pharmacistRole = 'PHARMACIST'
 
-    const numericRxIds = rxIds.map((id: any) => Number(id)).filter((n: number) => !isNaN(n))
-    if (numericRxIds.length === 0) {
-      return NextResponse.json({ error: 'Valid numeric prescription ID(s) required' }, { status: 400 })
+    const numericRxIds = rxIds.map((id: any) => Number(id)).filter((n: number) => !isNaN(n) && n > 0)
+    const stringRxIds = rxIds.map((id: any) => String(id).trim()).filter((s: string) => s.length > 0)
+    if (numericRxIds.length === 0 && stringRxIds.length === 0) {
+      return NextResponse.json({ error: 'Valid prescription ID(s) required' }, { status: 400 })
     }
 
-    const rxLockKey = `rx_pay_${[...numericRxIds].sort((a, b) => a - b).join('_').slice(0, 48)}`
+    const rxLockKey = `rx_pay_${[...stringRxIds].sort().join('_').slice(0, 48)}`
 
     // 2. Atomic execution under MySQL advisory lock: Prevent concurrent double-charges
     const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRawUnsafe(`SELECT GET_LOCK(?, 5)`, rxLockKey).catch(() => {})
       try {
+        const whereOr: any[] = []
+        if (numericRxIds.length > 0) whereOr.push({ id: { in: numericRxIds } })
+        if (stringRxIds.length > 0) whereOr.push({ prescription_id: { in: stringRxIds } })
+
         const prescriptionsToApprove = await tx.prescription.findMany({
-          where: { id: { in: numericRxIds } },
+          where: { OR: whereOr },
           include: { items: true }
         })
 
@@ -340,8 +355,11 @@ export async function POST(request: NextRequest) {
           return { errorStatus: 404, errorCode: 'NOT_FOUND', errorMessage: 'No matching prescriptions found' }
         }
 
-        // Pre-validate every prescription for External Pharmacy, Already Paid, and Overpayment
+        // Pre-validate every prescription for External Pharmacy, Already Paid, Prepaid Credit, and Overpayment
         let totalPrevRemaining = 0
+        let totalPrevPaid = 0
+        let totalCumulativeDispensedValueAfter = 0
+        let totalRequestedDispenseQty = 0
         for (const rx of prescriptionsToApprove) {
           const rxDispUpper = String(rx.dispense_status || '').toUpperCase()
           const rxStatUpper = String(rx.status || '').toUpperCase()
@@ -353,18 +371,30 @@ export async function POST(request: NextRequest) {
             }
           }
 
-          let rxCalcTotal = Number(total_amount) > 0 && prescriptionsToApprove.length === 1 ? Number(total_amount) : 0
-          if (rxCalcTotal <= 0 && rx.items && rx.items.length > 0) {
-            rxCalcTotal = rx.items.reduce((s, it) => {
-              const inputItem = items?.find((i: any) => i.id === it.id)
-              const uPrice = Number(inputItem?.unit_price) || (Number(it.unit_price) !== 5.0 && Number(it.unit_price) > 0 ? Number(it.unit_price) : 0.50)
+          let rxItemsTotal = 0
+          if (rx.items && rx.items.length > 0) {
+            rxItemsTotal = rx.items.reduce((s, it) => {
+              const inputItem = items?.find((i: any) =>
+                i.id === it.id ||
+                (i.medication && i.medication.toLowerCase().trim() === it.medicine_name.toLowerCase().trim())
+              )
+              const uPrice = Number(inputItem?.unit_price) > 0 ? Number(inputItem.unit_price) : (Number(it.unit_price) > 0 ? Number(it.unit_price) : 0.50)
+              const reqQty = inputItem && inputItem.quantity !== undefined ? Math.max(0, Number(inputItem.quantity) || 0) : 0
+              const prevDisp = Number(it.dispensed_quantity) || 0
+              const cappedReq = Math.min(Math.max(0, it.quantity - prevDisp), reqQty)
+              totalRequestedDispenseQty += cappedReq
+              totalCumulativeDispensedValueAfter += (prevDisp + cappedReq) * uPrice
               return s + (Number(it.quantity) * uPrice)
             }, 0)
           }
-          if (rxCalcTotal <= 0) rxCalcTotal = Number(rx.total_amount) || 0
+          const passedTotal = Number(total_amount) > 0 && prescriptionsToApprove.length === 1 ? Number(total_amount) : 0
+          const dbTotal = Number(rx.total_amount) || 0
+          let rxCalcTotal = passedTotal > 0 ? passedTotal : (rxItemsTotal > 0 ? rxItemsTotal : dbTotal)
+          if (dbTotal > rxCalcTotal) rxCalcTotal = dbTotal
           rxCalcTotal = Number(rxCalcTotal.toFixed(2))
 
           const prevPaidCheck = Number(rx.paid_amount) || 0
+          totalPrevPaid = Number((totalPrevPaid + prevPaidCheck).toFixed(2))
           const isAlreadyPaidCheck = (rx.payment_status || '').trim().toUpperCase() === 'PAID'
           const prevRemainingCheck = isAlreadyPaidCheck && prevPaidCheck >= rxCalcTotal - 0.01
             ? 0
@@ -372,6 +402,15 @@ export async function POST(request: NextRequest) {
           totalPrevRemaining = Number((totalPrevRemaining + prevRemainingCheck).toFixed(2))
         }
 
+        // Allow $0.00 dispensing ONLY if already fully paid OR existing prepaid credit already covers the units being dispensed today
+        const prepaidCoversToday = totalRequestedDispenseQty > 0 && (totalPrevPaid + 0.01 >= Number(totalCumulativeDispensedValueAfter.toFixed(2)))
+        if (currentPaymentAmount <= 0 && totalPrevRemaining > 0.005 && !prepaidCoversToday) {
+          return {
+            errorStatus: 400,
+            errorCode: 'PAYMENT_REQUIRED',
+            errorMessage: `Payment amount greater than $0.00 is required (remaining balance: $${totalPrevRemaining.toFixed(2)}). Cannot dispense unpaid units for $0.00.`
+          }
+        }
         if (currentPaymentAmount > 0 && totalPrevRemaining <= 0.005) {
           return {
             errorStatus: 409,
@@ -379,7 +418,7 @@ export async function POST(request: NextRequest) {
             errorMessage: 'This prescription is already fully paid. Charging the patient a second time is blocked.'
           }
         }
-        if (currentPaymentAmount > totalPrevRemaining + 0.01) {
+        if (currentPaymentAmount > totalPrevRemaining + 0.02) {
           return {
             errorStatus: 400,
             errorCode: 'OVERPAYMENT_BLOCKED',
@@ -394,30 +433,39 @@ export async function POST(request: NextRequest) {
         let grandRemainingQty = 0
         let grandNewlyDispensed = 0
 
+        let unallocatedPayment = currentPaymentAmount
+
         for (const rx of prescriptionsToApprove) {
-        // Calculate true inventory total amount from passed total_amount or child items
-        let rxTotalAmount = Number(total_amount) > 0 ? Number(total_amount) : 0
+        // Calculate true inventory total amount from passed total_amount (single-rx) or child items
+        let rxTotalAmount = Number(total_amount) > 0 && prescriptionsToApprove.length === 1 ? Number(total_amount) : 0
         if (rxTotalAmount <= 0 && rx.items && rx.items.length > 0) {
           rxTotalAmount = rx.items.reduce((s, it) => {
             const inputItem = items?.find((i: any) => i.id === it.id)
-            const uPrice = Number(inputItem?.unit_price) || (Number(it.unit_price) !== 5.0 && Number(it.unit_price) > 0 ? Number(it.unit_price) : 0.50)
+            const uPrice = Number(inputItem?.unit_price) > 0 ? Number(inputItem.unit_price) : (Number(it.unit_price) > 0 ? Number(it.unit_price) : 0.50)
             return s + (Number(it.quantity) * uPrice)
           }, 0)
         }
-        if (rxTotalAmount <= 0) {
-          rxTotalAmount = Number(rx.total_amount) || 0
+        const dbTotalLoop = Number(rx.total_amount) || 0
+        if (dbTotalLoop > rxTotalAmount) {
+          rxTotalAmount = dbTotalLoop
         }
         rxTotalAmount = Number(rxTotalAmount.toFixed(2))
 
         const prevPaid = Number(rx.paid_amount) || 0
-        const isPrePaidRx = Boolean(rx.reception_verified || rx.reception_stamped || (rx.payment_status || '').toUpperCase() === 'PAID')
-        const newPaidTotal = (isPrePaidRx && currentPaymentAmount === 0)
+        const prevRem = Math.max(0, Number((rxTotalAmount - prevPaid).toFixed(2)))
+        const allocatedForThisRx = prescriptionsToApprove.length === 1
+          ? unallocatedPayment
+          : Number(Math.min(unallocatedPayment, prevRem).toFixed(2))
+        unallocatedPayment = Math.max(0, Number((unallocatedPayment - allocatedForThisRx).toFixed(2)))
+
+        const isPrePaidRx = Boolean((rx.payment_status || '').toUpperCase() === 'PAID' && prevPaid >= rxTotalAmount - 0.01)
+        const newPaidTotal = (isPrePaidRx && allocatedForThisRx === 0)
           ? (prevPaid > 0 ? prevPaid : rxTotalAmount)
-          : Number((prevPaid + currentPaymentAmount).toFixed(2))
+          : Number((prevPaid + allocatedForThisRx).toFixed(2))
         const newRemainingBalance = Math.max(0, Number((rxTotalAmount - newPaidTotal).toFixed(2)))
         grandTotalAmount += rxTotalAmount
         grandPaidTotal += newPaidTotal
-        grandRemainingBalance = newRemainingBalance
+        grandRemainingBalance = Number((grandRemainingBalance + newRemainingBalance).toFixed(2))
 
         let existingMeta: any = {}
         try {
@@ -428,8 +476,12 @@ export async function POST(request: NextRequest) {
           existingMeta = {}
         }
 
-        const totalPrescriptionQty = rx.quantity || (existingMeta.total_quantity !== undefined ? Number(existingMeta.total_quantity) : 1)
-        const prevDispensedTotal = Number(rx.dispensed_quantity) || (existingMeta.dispensed_quantity !== undefined ? Number(existingMeta.dispensed_quantity) : 0)
+        const totalPrescriptionQty = (rx.items && rx.items.length > 0)
+          ? rx.items.reduce((sum, it) => sum + (Number(it.quantity) || 0), 0)
+          : (rx.quantity || (existingMeta.total_quantity !== undefined ? Number(existingMeta.total_quantity) : 1))
+        const prevDispensedTotal = (rx.items && rx.items.length > 0)
+          ? rx.items.reduce((sum, it) => sum + (Number(it.dispensed_quantity) || 0), 0)
+          : (Number(rx.dispensed_quantity) || (existingMeta.dispensed_quantity !== undefined ? Number(existingMeta.dispensed_quantity) : 0))
         const existingHistory = Array.isArray(existingMeta.dispensing_history) ? existingMeta.dispensing_history : []
 
         let rxNewlyDispensedQty = 0
@@ -702,8 +754,8 @@ export async function POST(request: NextRequest) {
             payment_status: finalPaymentStatus,
             dispense_status: finalDispenseStatus,
             status: finalStatus,
-            reception_verified: newPaidTotal > 0,
-            reception_stamped: isFullyComplete,
+            reception_verified: isFullyPaid,
+            reception_stamped: isFullyPaid && isFullyComplete,
             reception_staff: pharmacist,
             reception_verified_at: new Date(),
             dispensed_by: rxNewlyDispensedQty > 0 ? pharmacist : rx.dispensed_by,
@@ -714,9 +766,10 @@ export async function POST(request: NextRequest) {
       }
 
       // Create official Payment Record in Pharmacy Ledger
+      const resolvedRxIds = prescriptionsToApprove.map(p => p.id)
       const isPaidInFull = grandRemainingBalance <= 0
       const paymentMeta = {
-        prescription_ids: rxIds,
+        prescription_ids: resolvedRxIds,
         cashier: pharmacist,
         customer_type: 'PRESCRIPTION_PATIENT',
         payment_amount: currentPaymentAmount,
@@ -732,7 +785,7 @@ export async function POST(request: NextRequest) {
         where: {
           department: 'Pharmacy',
           service_type: 'PRESCRIPTION_BILLING',
-          related_id: { in: rxIds.map(String) },
+          related_id: { in: resolvedRxIds.map(String) },
           status: 'Pending'
         }
       })
@@ -754,7 +807,7 @@ export async function POST(request: NextRequest) {
               discount: 0,
               tax: 0,
               payment_method: payment_method || 'Cash',
-              status: isPaidInFull ? 'Paid' : 'Partial',
+              status: 'Paid',
               receipt_no: invoiceNo,
               created_by_id: currentUser.id,
               received_by_name: pharmacist,
@@ -771,7 +824,7 @@ export async function POST(request: NextRequest) {
               department: 'Pharmacy',
               invoice_no: invoiceNo,
               service_type: 'PRESCRIPTION_BILLING',
-              related_id: String(rxIds[0]),
+              related_id: String(resolvedRxIds[0]),
               services_summary: prescriptionsToApprove.map(p => `${p.medication} (x${p.quantity || 1})`).join(', ').slice(0, 490),
               items_json: JSON.stringify(paymentMeta),
               amount: currentPaymentAmount,
@@ -779,7 +832,7 @@ export async function POST(request: NextRequest) {
               discount: 0,
               tax: 0,
               payment_method: payment_method || 'Cash',
-              status: isPaidInFull ? 'Paid' : 'Partial',
+              status: 'Paid',
               receipt_no: invoiceNo,
               created_by_id: currentUser.id,
               received_by_name: pharmacist,
@@ -796,6 +849,26 @@ export async function POST(request: NextRequest) {
             department: 'Pharmacy',
             related_id: { in: rxIds.map(String) },
             status: 'Pending'
+          }
+        }).catch(() => {})
+
+        // Sync FinanceTransaction so Admin Finance Ledger is 100% database-backed
+        await tx.financeTransaction.create({
+          data: {
+            transaction_no: `TXN-RX-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`,
+            patient_id: payment.patient_id || null,
+            patient_name: payment.patient_name || 'Hospital Patient',
+            type: 'PAYMENT_RECEIVED',
+            action_performed: `Pharmacy Prescription Payment ($${currentPaymentAmount.toFixed(2)})`,
+            reference_no: invoiceNo,
+            debit: currentPaymentAmount,
+            credit: 0,
+            net_amount: currentPaymentAmount,
+            payment_method: payment_method || 'Cash',
+            staff_name: pharmacist,
+            staff_role: pharmacistRole,
+            department: 'Pharmacy',
+            notes: `${(payment.services_summary || 'Prescription Medication').slice(0, 240)} [${invoiceNo}]`
           }
         }).catch(() => {})
       } else {

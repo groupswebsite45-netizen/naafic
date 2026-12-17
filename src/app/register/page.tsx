@@ -183,7 +183,7 @@ export default function RegisterPage() {
 
         {/* FOOTER */}
         <div className="relative z-10 pt-4 border-t border-blue-900/50 flex items-center justify-between text-xs text-slate-300">
-          <span className="text-sky-300 font-medium">SOMALI AMERICAN HMS &bull; Registration System</span>
+          <span className="text-sky-300 font-medium">NAAFIC SPECIALIST HOSPITAL HMS &bull; Registration System</span>
           <span className="text-sky-400/80 font-mono text-[11px]">v2.4</span>
         </div>
 

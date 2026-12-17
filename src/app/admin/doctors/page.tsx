@@ -52,11 +52,71 @@ interface DoctorItem {
   room_no?: string
   qualifications?: string
   today_patients_count: number
+  assigned_patients_count: number
   total_consultations: number
   pending_labs: number
+  total_labs: number
   pending_xrays: number
+  total_xrays: number
   prescriptions_count: number
+  appointments_count: number
   joined_date: string
+}
+
+const normalizeDoctorName = (name?: string | null): string =>
+  String(name || '')
+    .toLowerCase()
+    .replace(/^(dr|doctor)\.?\s*/i, '')
+    .replace(/[^a-z0-9]/g, '')
+    .trim()
+
+const isDoctorMatch = (
+  doc: { id: number; name: string },
+  recordDocName?: string | null,
+  recordDocId?: number | string | null
+): boolean => {
+  if (
+    recordDocId !== undefined &&
+    recordDocId !== null &&
+    String(recordDocId).trim() !== '' &&
+    String(recordDocId).trim() === String(doc.id).trim()
+  ) {
+    return true
+  }
+  const docClean = normalizeDoctorName(doc.name)
+  const recClean = normalizeDoctorName(recordDocName)
+  if (!docClean || !recClean) return false
+  if (docClean === recClean) return true
+  if (docClean.includes(recClean) || recClean.includes(docClean)) return true
+
+  const docTokens = String(doc.name || '')
+    .toLowerCase()
+    .replace(/^(dr|doctor)\.?\s*/i, '')
+    .split(/\s+/)
+    .filter(t => t.length >= 3)
+  const recTokens = String(recordDocName || '')
+    .toLowerCase()
+    .replace(/^(dr|doctor)\.?\s*/i, '')
+    .split(/\s+/)
+    .filter(t => t.length >= 3)
+  if (docTokens.length > 0 && recTokens.length > 0) {
+    const common = docTokens.filter(t => recTokens.includes(t))
+    const requiredMatches = Math.min(2, docTokens.length, recTokens.length)
+    if (common.length >= requiredMatches) return true
+  }
+  return false
+}
+
+const isSameLocalDay = (dateInput?: string | Date | null): boolean => {
+  if (!dateInput) return false
+  const d = new Date(dateInput)
+  if (isNaN(d.getTime())) return false
+  const now = new Date()
+  return (
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate()
+  )
 }
 
 export default function AdminDoctorsManagementPage() {
@@ -69,6 +129,11 @@ export default function AdminDoctorsManagementPage() {
   const [doctors, setDoctors] = useState<DoctorItem[]>([])
   const [allPatients, setAllPatients] = useState<any[]>([])
   const [allQueueVisits, setAllQueueVisits] = useState<any[]>([])
+  const [allAppointments, setAllAppointments] = useState<any[]>([])
+  const [allMedicalNotes, setAllMedicalNotes] = useState<any[]>([])
+  const [allLabRequests, setAllLabRequests] = useState<any[]>([])
+  const [allRadiologyRequests, setAllRadiologyRequests] = useState<any[]>([])
+  const [allPrescriptions, setAllPrescriptions] = useState<any[]>([])
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('')
@@ -123,55 +188,167 @@ export default function AdminDoctorsManagementPage() {
       if (cached.doctors) setDoctors(cached.doctors)
       if (cached.allPatients) setAllPatients(cached.allPatients)
       if (cached.allQueueVisits) setAllQueueVisits(cached.allQueueVisits)
+      if (cached.allAppointments) setAllAppointments(cached.allAppointments)
+      if (cached.allMedicalNotes) setAllMedicalNotes(cached.allMedicalNotes)
+      if (cached.allLabRequests) setAllLabRequests(cached.allLabRequests)
+      if (cached.allRadiologyRequests) setAllRadiologyRequests(cached.allRadiologyRequests)
+      if (cached.allPrescriptions) setAllPrescriptions(cached.allPrescriptions)
     } else {
       setLoading(true)
     }
 
     try {
-      const [usersRes, patientsRes, queueRes] = await Promise.allSettled([
+      const [
+        usersRes,
+        patientsRes,
+        queueRes,
+        aptsRes,
+        notesRes,
+        labsRes,
+        radsRes,
+        rxsRes
+      ] = await Promise.allSettled([
         userService.getUsers(),
         receptionService.getPatients(),
-        receptionService.getQueueVisits()
+        receptionService.getQueueVisits(),
+        receptionService.getAppointments(),
+        doctorService.getMedicalNotes(),
+        doctorService.getLabRequests(),
+        doctorService.getRadiologyRequests(),
+        doctorService.getPrescriptions()
       ])
 
       const rawUsers = usersRes.status === 'fulfilled' && Array.isArray(usersRes.value) ? usersRes.value : []
       const rawPatients = patientsRes.status === 'fulfilled' && Array.isArray(patientsRes.value) ? patientsRes.value : []
       const rawQueue = queueRes.status === 'fulfilled' && Array.isArray(queueRes.value) ? queueRes.value : []
+      const rawApts = aptsRes.status === 'fulfilled' && Array.isArray(aptsRes.value) ? aptsRes.value : []
+      const rawNotes = notesRes.status === 'fulfilled' && Array.isArray(notesRes.value) ? notesRes.value : []
+      const rawLabs = labsRes.status === 'fulfilled' && Array.isArray(labsRes.value) ? labsRes.value : []
+      const rawRads = radsRes.status === 'fulfilled' && Array.isArray(radsRes.value) ? radsRes.value : []
+      const rawRxs = rxsRes.status === 'fulfilled' && Array.isArray(rxsRes.value) ? rxsRes.value : []
 
       setAllPatients(rawPatients)
       setAllQueueVisits(rawQueue)
+      setAllAppointments(rawApts)
+      setAllMedicalNotes(rawNotes)
+      setAllLabRequests(rawLabs)
+      setAllRadiologyRequests(rawRads)
+      setAllPrescriptions(rawRxs)
 
       const doctorUsers = rawUsers.filter((u: any) => {
         const r = (u.role || '').toLowerCase()
         return r.includes('doctor') || r.includes('physician') || r.includes('cardio')
       })
 
-      const liveDoctors: DoctorItem[] = doctorUsers.map((u: any, i: number) => ({
-        id: u.id,
-        doctor_id: `DOC-${String(u.id).padStart(3, '0')}`,
-        name: u.full_name || u.name || 'Doctor',
-        email: u.email,
-        phone: u.phone || '+252 61 555 0300',
-        department: u.department || 'General Medicine',
-        specialization: u.department || 'Medical Specialist',
-        status: u.status === 'Inactive' ? 'Inactive' : (u.status === 'Locked' ? 'On Leave' : 'Active'),
-        availability: u.status === 'Inactive' ? 'Off Duty' : 'Available',
-        room_no: `Room ${101 + i}`,
-        qualifications: 'MBBS, MD',
-        today_patients_count: rawQueue.filter((q: any) => (q.doctor_name || q.doctor || '').toLowerCase().includes((u.full_name || '').toLowerCase())).length,
-        total_consultations: 0,
-        pending_labs: 0,
-        pending_xrays: 0,
-        prescriptions_count: 0,
-        joined_date: u.created_at ? new Date(u.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Aug 2026',
-        avatar_url: u.avatar_url || undefined
-      }))
+      const liveDoctors: DoctorItem[] = doctorUsers.map((u: any, i: number) => {
+        const docRef = { id: Number(u.id), name: u.full_name || u.name || 'Doctor' }
+
+        // Only real checked-in visits (never Cancelled, never unchecked-in registrations)
+        const docQueueVisits = rawQueue.filter(
+          (q: any) =>
+            String(q.status || '').toLowerCase() !== 'cancelled' &&
+            isDoctorMatch(docRef, q.doctor_name || q.doctor, q.doctor_id)
+        )
+
+        const todayCheckedInKeys = new Set<string>()
+        docQueueVisits.forEach((q: any) => {
+          const st = String(q.status || '').toLowerCase()
+          const isActiveQueue = ['waiting', 'called', 'signed', 'in room', 'in consultation', 'processing', 'in progress'].includes(st)
+          if (isSameLocalDay(q.created_at) || isActiveQueue) {
+            const key = String(q.patient_id || q.patient_name || q.id).trim().toLowerCase()
+            if (key) todayCheckedInKeys.add(key)
+          }
+        })
+
+        const docNotes = rawNotes.filter((n: any) =>
+          isDoctorMatch(docRef, n.doctor_name || n.doctorName, n.doctor_id ?? n.created_by_id)
+        )
+        const docLabs = rawLabs.filter((l: any) =>
+          isDoctorMatch(docRef, l.doctor_name || l.doctorName, l.doctor_id ?? l.created_by_id)
+        )
+        const docRads = rawRads.filter((x: any) =>
+          isDoctorMatch(docRef, x.doctor_name || x.doctorName, x.doctor_id ?? x.created_by_id)
+        )
+        const docRxs = rawRxs.filter((r: any) =>
+          isDoctorMatch(docRef, r.doctor_name || r.doctorName, r.doctor_id ?? r.created_by_id)
+        )
+        const docApts = rawApts.filter(
+          (a: any) =>
+            !String(a.status || '').toLowerCase().includes('cancel') &&
+            isDoctorMatch(docRef, a.doctor_name || a.doctor, a.doctor_id)
+        )
+
+        // Unique checked-in or clinically consulted patients strictly belonging to this doctor
+        const uniquePatientKeys = new Set<string>()
+        const addPatKey = (pid?: any, pname?: any) => {
+          const key = String(pid || '').trim().toLowerCase() || String(pname || '').trim().toLowerCase()
+          if (key) uniquePatientKeys.add(key)
+        }
+        docQueueVisits.forEach((q: any) => addPatKey(q.patient_id, q.patient_name))
+        docNotes.forEach((n: any) => addPatKey(n.patient_id, n.patient_name))
+        docLabs.forEach((l: any) => addPatKey(l.patient_id, l.patient_name))
+        docRads.forEach((x: any) => addPatKey(x.patient_id, x.patient_name))
+        docRxs.forEach((r: any) => addPatKey(r.patient_id, r.patient_name))
+
+        const isPendingDiag = (s?: string) => {
+          const st = String(s || '').toLowerCase()
+          return !['completed', 'prescribed', 'archived', 'cancelled'].includes(st)
+        }
+
+        const isCurrentlyInConsult = docQueueVisits.some((q: any) => {
+          const st = String(q.status || '').toLowerCase()
+          return ['called', 'in room', 'in consultation', 'processing'].includes(st)
+        })
+
+        const computedStatus: DoctorItem['status'] =
+          u.status === 'Inactive' ? 'Inactive' : u.status === 'Locked' ? 'On Leave' : 'Active'
+        const computedAvailability: DoctorItem['availability'] =
+          computedStatus === 'Inactive'
+            ? 'Off Duty'
+            : computedStatus === 'On Leave'
+            ? 'On Leave'
+            : isCurrentlyInConsult
+            ? 'In Consultation'
+            : 'Available'
+
+        return {
+          id: u.id,
+          doctor_id: `DOC-${String(u.id).padStart(3, '0')}`,
+          name: docRef.name,
+          email: u.email,
+          phone: u.phone || '+252 61 555 0300',
+          department: u.department || 'General Medicine',
+          specialization: u.department || 'Medical Specialist',
+          status: computedStatus,
+          availability: computedAvailability,
+          room_no: `Room ${101 + i}`,
+          qualifications: 'MBBS, MD',
+          today_patients_count: todayCheckedInKeys.size,
+          assigned_patients_count: uniquePatientKeys.size,
+          total_consultations: docNotes.length,
+          pending_labs: docLabs.filter((l: any) => isPendingDiag(l.status)).length,
+          total_labs: docLabs.length,
+          pending_xrays: docRads.filter((x: any) => isPendingDiag(x.status)).length,
+          total_xrays: docRads.length,
+          prescriptions_count: docRxs.length,
+          appointments_count: docApts.length,
+          joined_date: u.created_at
+            ? new Date(u.created_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+            : 'N/A',
+          avatar_url: u.avatar_url || undefined
+        }
+      })
 
       setDoctors(liveDoctors)
       adminCache.set('admin_doctors_data', {
         doctors: liveDoctors,
         allPatients: rawPatients,
-        allQueueVisits: rawQueue
+        allQueueVisits: rawQueue,
+        allAppointments: rawApts,
+        allMedicalNotes: rawNotes,
+        allLabRequests: rawLabs,
+        allRadiologyRequests: rawRads,
+        allPrescriptions: rawRxs
       })
     } catch (err) {
       console.error('Error loading doctors data:', err)
@@ -212,6 +389,189 @@ export default function AdminDoctorsManagementPage() {
   // Pagination
   const totalPages = Math.ceil(filteredDoctors.length / pageSize) || 1
   const paginatedDoctors = filteredDoctors.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+
+  // Strictly scoped live records for selectedDoctor (ONLY checked-in patients & real clinical records — NEVER unchecked-in registrations!)
+  const selectedDoctorQueueVisits = useMemo(() => {
+    if (!selectedDoctor) return []
+    return allQueueVisits.filter(
+      (q: any) =>
+        String(q.status || '').toLowerCase() !== 'cancelled' &&
+        isDoctorMatch(selectedDoctor, q.doctor_name || q.doctor, q.doctor_id)
+    )
+  }, [selectedDoctor, allQueueVisits])
+
+  const selectedDoctorNotes = useMemo(() => {
+    if (!selectedDoctor) return []
+    return allMedicalNotes.filter((n: any) =>
+      isDoctorMatch(selectedDoctor, n.doctor_name || n.doctorName, n.doctor_id ?? n.created_by_id)
+    )
+  }, [selectedDoctor, allMedicalNotes])
+
+  const selectedDoctorLabs = useMemo(() => {
+    if (!selectedDoctor) return []
+    return allLabRequests.filter((l: any) =>
+      isDoctorMatch(selectedDoctor, l.doctor_name || l.doctorName, l.doctor_id ?? l.created_by_id)
+    )
+  }, [selectedDoctor, allLabRequests])
+
+  const selectedDoctorXrays = useMemo(() => {
+    if (!selectedDoctor) return []
+    return allRadiologyRequests.filter((x: any) =>
+      isDoctorMatch(selectedDoctor, x.doctor_name || x.doctorName, x.doctor_id ?? x.created_by_id)
+    )
+  }, [selectedDoctor, allRadiologyRequests])
+
+  const selectedDoctorPrescriptions = useMemo(() => {
+    if (!selectedDoctor) return []
+    return allPrescriptions.filter((r: any) =>
+      isDoctorMatch(selectedDoctor, r.doctor_name || r.doctorName, r.doctor_id ?? r.created_by_id)
+    )
+  }, [selectedDoctor, allPrescriptions])
+
+  const selectedDoctorPatients = useMemo(() => {
+    if (!selectedDoctor) return []
+    const patientMap = new Map<
+      string,
+      {
+        id: number | string
+        patient_id: string
+        full_name: string
+        phone: string
+        blood_group: string
+        visit_status: string
+        last_activity_at: string
+      }
+    >()
+
+    const findPatientRecord = (pid?: any, pname?: any) => {
+      const cleanPid = String(pid || '').trim().toLowerCase()
+      const cleanName = String(pname || '').trim().toLowerCase()
+      return allPatients.find((p: any) => {
+        const mpId = String(p.patient_id || p.id || '').trim().toLowerCase()
+        const mpName = String(p.full_name || p.name || '').trim().toLowerCase()
+        return (cleanPid && mpId === cleanPid) || (cleanName && mpName === cleanName)
+      })
+    }
+
+    const upsert = (pid: any, pname: any, statusLabel: string, timestamp?: string) => {
+      const matched = findPatientRecord(pid, pname)
+      const resolvedId = String(matched?.patient_id || pid || '').trim()
+      const resolvedName = String(matched?.full_name || pname || 'Unknown Patient').trim()
+      const key = (resolvedId || resolvedName).toLowerCase()
+      if (!key) return
+      const existing = patientMap.get(key)
+      if (!existing) {
+        patientMap.set(key, {
+          id: matched?.id ?? key,
+          patient_id: resolvedId || 'N/A',
+          full_name: resolvedName,
+          phone: matched?.phone || '—',
+          blood_group: matched?.blood_group || 'Unknown',
+          visit_status: statusLabel,
+          last_activity_at: timestamp || ''
+        })
+      } else if (timestamp && (!existing.last_activity_at || new Date(timestamp) > new Date(existing.last_activity_at))) {
+        existing.visit_status = statusLabel
+        existing.last_activity_at = timestamp
+      }
+    }
+
+    // 1. Checked-in queue visits (most authoritative source of doctor check-in)
+    selectedDoctorQueueVisits.forEach((q: any) =>
+      upsert(q.patient_id, q.patient_name, q.status || 'Checked In', q.created_at)
+    )
+    // 2. Real clinical records written by this doctor
+    selectedDoctorNotes.forEach((n: any) =>
+      upsert(n.patient_id, n.patient_name, 'Consulted', n.created_at)
+    )
+    selectedDoctorLabs.forEach((l: any) =>
+      upsert(l.patient_id, l.patient_name, `Lab: ${l.status || 'Ordered'}`, l.created_at)
+    )
+    selectedDoctorXrays.forEach((x: any) =>
+      upsert(x.patient_id, x.patient_name, `X-Ray: ${x.status || 'Ordered'}`, x.created_at)
+    )
+    selectedDoctorPrescriptions.forEach((r: any) =>
+      upsert(r.patient_id, r.patient_name, `Rx: ${r.status || 'Issued'}`, r.created_at)
+    )
+
+    return Array.from(patientMap.values()).sort((a, b) => {
+      const ta = a.last_activity_at ? new Date(a.last_activity_at).getTime() : 0
+      const tb = b.last_activity_at ? new Date(b.last_activity_at).getTime() : 0
+      return tb - ta
+    })
+  }, [
+    selectedDoctor,
+    allPatients,
+    selectedDoctorQueueVisits,
+    selectedDoctorNotes,
+    selectedDoctorLabs,
+    selectedDoctorXrays,
+    selectedDoctorPrescriptions
+  ])
+
+  const selectedDoctorActivity = useMemo(() => {
+    if (!selectedDoctor) return []
+    const events: { id: string; title: string; subtitle: string; timestamp: string; color: string }[] = []
+
+    selectedDoctorQueueVisits.forEach((q: any) => {
+      events.push({
+        id: `q-${q.id}`,
+        title: `Patient Check-In: ${q.patient_name || 'Patient'} (${q.patient_id || 'N/A'}) — ${q.status || 'Waiting'}`,
+        subtitle: `Token #${q.token_no || q.id} • ${q.visit_time || ''}`,
+        timestamp: q.created_at || '',
+        color: 'bg-sky-500'
+      })
+    })
+    selectedDoctorNotes.forEach((n: any) => {
+      events.push({
+        id: `n-${n.id}`,
+        title: `Consultation Note for ${n.patient_name || 'Patient'} (${n.patient_id || 'N/A'})`,
+        subtitle: n.diagnosis || 'Clinical assessment recorded',
+        timestamp: n.created_at || '',
+        color: 'bg-[#D90B6F]'
+      })
+    })
+    selectedDoctorLabs.forEach((l: any) => {
+      events.push({
+        id: `l-${l.id}`,
+        title: `Lab Order (${l.status || 'Pending'}): ${l.test_names || 'Diagnostic Panel'}`,
+        subtitle: `Patient: ${l.patient_name || 'Patient'} (${l.patient_id || 'N/A'})`,
+        timestamp: l.created_at || '',
+        color: 'bg-amber-500'
+      })
+    })
+    selectedDoctorXrays.forEach((x: any) => {
+      events.push({
+        id: `x-${x.id}`,
+        title: `Radiology Order (${x.status || 'Pending'}): ${x.scan_type || 'Imaging Scan'}`,
+        subtitle: `Patient: ${x.patient_name || 'Patient'} (${x.patient_id || 'N/A'})`,
+        timestamp: x.created_at || '',
+        color: 'bg-purple-500'
+      })
+    })
+    selectedDoctorPrescriptions.forEach((r: any) => {
+      events.push({
+        id: `rx-${r.id}`,
+        title: `Prescription Issued (${r.status || 'Pending'}): ${r.rx_number || `RX-${r.id}`}`,
+        subtitle: `Patient: ${r.patient_name || 'Patient'} • ${r.medication || 'Medication'}`,
+        timestamp: r.created_at || '',
+        color: 'bg-emerald-500'
+      })
+    })
+
+    return events.sort((a, b) => {
+      const ta = a.timestamp ? new Date(a.timestamp).getTime() : 0
+      const tb = b.timestamp ? new Date(b.timestamp).getTime() : 0
+      return tb - ta
+    })
+  }, [
+    selectedDoctor,
+    selectedDoctorQueueVisits,
+    selectedDoctorNotes,
+    selectedDoctorLabs,
+    selectedDoctorXrays,
+    selectedDoctorPrescriptions
+  ])
 
   // Toggle Doctor Active / Deactive
   const toggleDoctorStatus = (doc: DoctorItem) => {
@@ -348,10 +708,14 @@ export default function AdminDoctorsManagementPage() {
           room_no: doctorForm.room_no,
           qualifications: doctorForm.qualifications,
           today_patients_count: 0,
+          assigned_patients_count: 0,
           total_consultations: 0,
           pending_labs: 0,
+          total_labs: 0,
           pending_xrays: 0,
+          total_xrays: 0,
           prescriptions_count: 0,
+          appointments_count: 0,
           joined_date: 'Today',
           avatar_url: doctorForm.avatar_url || undefined
         }
@@ -856,8 +1220,8 @@ export default function AdminDoctorsManagementPage() {
                 <span className="text-xl font-black font-mono text-emerald-600 mt-0.5">{selectedDoctor.prescriptions_count}</span>
               </div>
               <div className="p-3.5 flex flex-col items-center justify-center">
-                <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider block">FOLLOW-UPS</span>
-                <span className="text-xl font-black font-mono text-[#D90B6F] mt-0.5">18</span>
+                <span className="text-[10px] font-black text-slate-500 uppercase tracking-wider block">APPOINTMENTS</span>
+                <span className="text-xl font-black font-mono text-[#D90B6F] mt-0.5">{selectedDoctor.appointments_count}</span>
               </div>
             </div>
 
@@ -865,13 +1229,13 @@ export default function AdminDoctorsManagementPage() {
             <div className="bg-rose-50/60 border-b border-rose-200/80 px-3 sm:px-6 py-2.5 flex items-center gap-1.5 overflow-x-auto shrink-0 scrollbar-thin">
               {[
                 { id: 'overview', label: 'Overview', Icon: ClipboardList, count: null },
-                { id: 'patients', label: 'Assigned Patients', Icon: Users, count: allPatients.length },
-                { id: 'consultations', label: 'Consultations', Icon: Stethoscope, count: selectedDoctor.total_consultations },
+                { id: 'patients', label: 'Checked-In Patients', Icon: Users, count: selectedDoctorPatients.length },
+                { id: 'consultations', label: 'Consultations', Icon: Stethoscope, count: selectedDoctorNotes.length },
                 { id: 'schedule', label: 'Duty Schedule', Icon: Calendar, count: 'Weekly' },
-                { id: 'labs', label: 'Lab Requests', Icon: FlaskConical, count: selectedDoctor.pending_labs },
-                { id: 'xrays', label: 'X-Ray Requests', Icon: Scan, count: selectedDoctor.pending_xrays },
-                { id: 'prescriptions', label: 'Prescriptions', Icon: Pill, count: selectedDoctor.prescriptions_count },
-                { id: 'activity', label: 'Activity Logs', Icon: FileText, count: null }
+                { id: 'labs', label: 'Lab Requests', Icon: FlaskConical, count: selectedDoctorLabs.length },
+                { id: 'xrays', label: 'X-Ray Requests', Icon: Scan, count: selectedDoctorXrays.length },
+                { id: 'prescriptions', label: 'Prescriptions', Icon: Pill, count: selectedDoctorPrescriptions.length },
+                { id: 'activity', label: 'Activity Logs', Icon: FileText, count: selectedDoctorActivity.length }
               ].map(tab => {
                 const TabIcon = tab.Icon
                 const isActive = activeDoctorTab === tab.id
@@ -952,17 +1316,17 @@ export default function AdminDoctorsManagementPage() {
                 </div>
               )}
 
-              {/* TAB 2: Assigned Patients */}
+              {/* TAB 2: Checked-In & Seen Patients (strictly doctor-scoped; excludes unchecked-in registrations) */}
               {activeDoctorTab === 'patients' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between border-b border-rose-100 pb-3">
                     <div className="flex items-center gap-2">
                       <Users className="w-5 h-5 text-[#D90B6F]" />
                       <h4 className="text-sm font-black uppercase tracking-wider text-slate-800">
-                        Patients Assigned to {selectedDoctor.name}
+                        Checked-In &amp; Consulted Patients — {selectedDoctor.name}
                       </h4>
                     </div>
-                    <span className="text-xs text-slate-500 font-medium">Total: {allPatients.length} Active Records</span>
+                    <span className="text-xs text-slate-500 font-medium">Total: {selectedDoctorPatients.length} Checked-In Records</span>
                   </div>
 
                   <div className="bg-white rounded-3xl border border-rose-200/80 shadow-xs overflow-hidden">
@@ -974,29 +1338,43 @@ export default function AdminDoctorsManagementPage() {
                             <th className="py-3 px-4">Full Name</th>
                             <th className="py-3 px-4">Phone Number</th>
                             <th className="py-3 px-4">Blood Group</th>
+                            <th className="py-3 px-4">Check-In Status</th>
                             <th className="py-3 px-4 text-right">Action</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-rose-100/60">
-                          {allPatients.map(p => (
-                            <tr key={p.id} className="hover:bg-rose-50/40 transition-colors">
-                              <td className="py-3 px-4 font-mono font-bold text-[#D90B6F]">{p.patient_id}</td>
-                              <td className="py-3 px-4 font-bold text-slate-900">{p.full_name}</td>
-                              <td className="py-3 px-4 font-mono text-slate-600">{p.phone}</td>
-                              <td className="py-3 px-4 font-bold text-rose-600">{p.blood_group || 'O+'}</td>
-                              <td className="py-3 px-4 text-right">
-                                <button
-                                  onClick={() => {
-                                    setSelectedPatientId(p.patient_id)
-                                    setShowPatientModal(true)
-                                  }}
-                                  className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-[#D90B6F] text-[#D90B6F] hover:text-white font-bold text-xs cursor-pointer border border-rose-200 transition-all shadow-2xs"
-                                >
-                                  View Medical Record
-                                </button>
+                          {selectedDoctorPatients.length === 0 ? (
+                            <tr>
+                              <td colSpan={6} className="py-10 text-center text-slate-400 font-medium">
+                                No checked-in or consulted patients for {selectedDoctor.name} yet. Patients only appear here after Reception Check-In.
                               </td>
                             </tr>
-                          ))}
+                          ) : (
+                            selectedDoctorPatients.map(p => (
+                              <tr key={String(p.id)} className="hover:bg-rose-50/40 transition-colors">
+                                <td className="py-3 px-4 font-mono font-bold text-[#D90B6F]">{p.patient_id}</td>
+                                <td className="py-3 px-4 font-bold text-slate-900">{p.full_name}</td>
+                                <td className="py-3 px-4 font-mono text-slate-600">{p.phone}</td>
+                                <td className="py-3 px-4 font-bold text-rose-600">{p.blood_group}</td>
+                                <td className="py-3 px-4">
+                                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    {p.visit_status}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 text-right">
+                                  <button
+                                    onClick={() => {
+                                      setSelectedPatientId(p.patient_id)
+                                      setShowPatientModal(true)
+                                    }}
+                                    className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-[#D90B6F] text-[#D90B6F] hover:text-white font-bold text-xs cursor-pointer border border-rose-200 transition-all shadow-2xs"
+                                  >
+                                    View Medical Record
+                                  </button>
+                                </td>
+                              </tr>
+                            ))
+                          )}
                         </tbody>
                       </table>
                     </div>
@@ -1011,41 +1389,39 @@ export default function AdminDoctorsManagementPage() {
                     <div className="flex items-center gap-2">
                       <Stethoscope className="w-5 h-5 text-[#D90B6F]" />
                       <h4 className="text-sm font-black uppercase tracking-wider text-slate-800">
-                        Recent Clinical Consultations by {selectedDoctor.name}
+                        Clinical Consultations by {selectedDoctor.name}
                       </h4>
                     </div>
-                    <span className="text-xs text-slate-500">Live consultation logs</span>
+                    <span className="text-xs text-slate-500">{selectedDoctorNotes.length} live consultation logs</span>
                   </div>
 
-                  <div className="space-y-3.5 text-xs">
-                    <div className="bg-white rounded-3xl p-5 border border-rose-200/80 shadow-xs space-y-2.5 hover:border-rose-300 transition-all">
-                      <div className="flex items-center justify-between border-b border-rose-100 pb-2">
-                        <span className="font-bold text-slate-900 text-sm">Hypertensive Urgency / Follow-up Assessment</span>
-                        <span className="text-xs font-mono text-slate-600 bg-rose-50 border border-rose-200/60 px-2.5 py-0.5 rounded-full">Today, 09:30 AM</span>
-                      </div>
-                      <p className="text-slate-700 leading-relaxed">
-                        Patient presented with mild headache and BP 155/95. Titrated ACE inhibitor and requested Serum Creatinine and Electrolytes panel.
-                      </p>
-                      <div className="flex items-center justify-between pt-1 border-t border-rose-100 text-xs">
-                        <span className="font-bold text-[#D90B6F]">Patient: Sahra Hassan (P-9847)</span>
-                        <span className="text-emerald-700 font-semibold">Status: Completed</span>
-                      </div>
+                  {selectedDoctorNotes.length === 0 ? (
+                    <div className="bg-white rounded-3xl p-8 border border-rose-200/80 text-center text-xs text-slate-400 font-medium">
+                      No clinical consultations recorded by {selectedDoctor.name} yet.
                     </div>
-
-                    <div className="bg-white rounded-3xl p-5 border border-rose-200/80 shadow-xs space-y-2.5 hover:border-rose-300 transition-all">
-                      <div className="flex items-center justify-between border-b border-rose-100 pb-2">
-                        <span className="font-bold text-slate-900 text-sm">Acute Bronchitis & Respiratory Evaluation</span>
-                        <span className="text-xs font-mono text-slate-600 bg-rose-50 border border-rose-200/60 px-2.5 py-0.5 rounded-full">Aug 24, 02:15 PM</span>
-                      </div>
-                      <p className="text-slate-700 leading-relaxed">
-                        Productive cough for 4 days, SpO2 97%. Ordered Chest X-Ray and prescribed Azithromycin 500mg daily. Advised hydration and rest.
-                      </p>
-                      <div className="flex items-center justify-between pt-1 border-t border-rose-100 text-xs">
-                        <span className="font-bold text-[#D90B6F]">Patient: Bashiir Dahir (P-9848)</span>
-                        <span className="text-emerald-700 font-semibold">Status: Completed</span>
-                      </div>
+                  ) : (
+                    <div className="space-y-3.5 text-xs">
+                      {selectedDoctorNotes.map((n: any) => (
+                        <div key={n.id} className="bg-white rounded-3xl p-5 border border-rose-200/80 shadow-xs space-y-2.5 hover:border-rose-300 transition-all">
+                          <div className="flex items-center justify-between border-b border-rose-100 pb-2">
+                            <span className="font-bold text-slate-900 text-sm">{n.diagnosis || 'Clinical Consultation'}</span>
+                            <span className="text-xs font-mono text-slate-600 bg-rose-50 border border-rose-200/60 px-2.5 py-0.5 rounded-full">
+                              {n.created_at ? new Date(n.created_at).toLocaleString() : 'Recorded'}
+                            </span>
+                          </div>
+                          <p className="text-slate-700 leading-relaxed">
+                            {n.clinical_notes || n.treatment_plan || 'No additional notes entered.'}
+                          </p>
+                          <div className="flex items-center justify-between pt-1 border-t border-rose-100 text-xs">
+                            <span className="font-bold text-[#D90B6F]">
+                              Patient: {n.patient_name} ({n.patient_id})
+                            </span>
+                            <span className="text-emerald-700 font-semibold">Recorded</span>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -1100,33 +1476,37 @@ export default function AdminDoctorsManagementPage() {
                     <div className="flex items-center gap-2">
                       <FlaskConical className="w-5 h-5 text-amber-600" />
                       <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">
-                        Diagnostic Pathology & Lab Tests Ordered
+                        Diagnostic Pathology &amp; Lab Tests Ordered
                       </h3>
                     </div>
-                    <span className="text-xs text-slate-500">Ordered by {selectedDoctor.name}</span>
+                    <span className="text-xs text-slate-500">{selectedDoctorLabs.length} orders by {selectedDoctor.name}</span>
                   </div>
 
-                  <div className="space-y-3">
-                    <div className="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs flex items-center justify-between hover:border-amber-300 transition-all">
-                      <div>
-                        <div className="font-extrabold text-slate-900 text-sm">Complete Blood Count (CBC) + ESR</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">Patient: Sahra Hassan (P-9847) &bull; Urgency: Routine</div>
-                      </div>
-                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Completed
-                      </span>
+                  {selectedDoctorLabs.length === 0 ? (
+                    <div className="bg-white rounded-3xl p-8 border border-rose-200/80 text-center text-slate-400 font-medium">
+                      No laboratory requests ordered by {selectedDoctor.name} yet.
                     </div>
-
-                    <div className="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs flex items-center justify-between hover:border-amber-300 transition-all">
-                      <div>
-                        <div className="font-extrabold text-slate-900 text-sm">Lipid Profile + Serum Electrolytes</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">Patient: Bashiir Dahir (P-9848) &bull; Urgency: Urgent</div>
-                      </div>
-                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                        Processing
-                      </span>
+                  ) : (
+                    <div className="space-y-3">
+                      {selectedDoctorLabs.map((l: any) => (
+                        <div key={l.id} className="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs flex items-center justify-between hover:border-amber-300 transition-all">
+                          <div>
+                            <div className="font-extrabold text-slate-900 text-sm">{l.test_names || 'Laboratory Test'}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              Patient: {l.patient_name} ({l.patient_id}) &bull; Urgency: {l.urgency || 'Normal'}
+                            </div>
+                          </div>
+                          <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                            ['completed', 'prescribed', 'archived'].includes(String(l.status || '').toLowerCase())
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}>
+                            {l.status || 'Pending'}
+                          </span>
+                        </div>
+                      ))}
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -1137,25 +1517,37 @@ export default function AdminDoctorsManagementPage() {
                     <div className="flex items-center gap-2">
                       <Scan className="w-5 h-5 text-purple-600" />
                       <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">
-                        Radiology & Diagnostic Scans Ordered
+                        Radiology &amp; Diagnostic Scans Ordered
                       </h3>
                     </div>
-                    <span className="text-xs text-slate-500">Ordered by {selectedDoctor.name}</span>
+                    <span className="text-xs text-slate-500">{selectedDoctorXrays.length} scans by {selectedDoctor.name}</span>
                   </div>
 
-                  <div className="space-y-3">
-                    <div className="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs flex items-center justify-between hover:border-purple-300 transition-all">
-                      <div>
-                        <div className="font-extrabold text-slate-900 text-sm">Chest X-Ray PA View</div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          Patient: Bashiir Dahir (P-9848) &bull; Findings: Clear lung fields, normal cardiac silhouette.
-                        </div>
-                      </div>
-                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Completed
-                      </span>
+                  {selectedDoctorXrays.length === 0 ? (
+                    <div className="bg-white rounded-3xl p-8 border border-rose-200/80 text-center text-slate-400 font-medium">
+                      No radiology / X-Ray scans ordered by {selectedDoctor.name} yet.
                     </div>
-                  </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {selectedDoctorXrays.map((x: any) => (
+                        <div key={x.id} className="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs flex items-center justify-between hover:border-purple-300 transition-all">
+                          <div>
+                            <div className="font-extrabold text-slate-900 text-sm">{x.scan_type || 'Imaging Scan'}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">
+                              Patient: {x.patient_name} ({x.patient_id}){x.findings ? ` • Findings: ${x.findings}` : ''}
+                            </div>
+                          </div>
+                          <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                            ['completed', 'prescribed', 'archived'].includes(String(x.status || '').toLowerCase())
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-purple-50 text-purple-700 border-purple-200'
+                          }`}>
+                            {x.status || 'Pending'}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1166,35 +1558,40 @@ export default function AdminDoctorsManagementPage() {
                     <div className="flex items-center gap-2">
                       <Pill className="w-5 h-5 text-emerald-600" />
                       <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">
-                        Recent Prescriptions Issued
+                        Prescriptions Issued by {selectedDoctor.name}
                       </h3>
                     </div>
-                    <span className="text-xs text-slate-500">e-Prescriptions directory</span>
+                    <span className="text-xs text-slate-500">{selectedDoctorPrescriptions.length} live e-Prescriptions</span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <div className="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs space-y-2 hover:border-emerald-300 transition-all">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-slate-900 text-sm">Amlodipine 5mg</span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
-                          Dispensed
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600">1 tablet daily in the morning for 30 days.</p>
-                      <p className="text-[11px] text-slate-400 font-medium">Patient: Sahra Hassan</p>
+                  {selectedDoctorPrescriptions.length === 0 ? (
+                    <div className="bg-white rounded-3xl p-8 border border-rose-200/80 text-center text-slate-400 font-medium">
+                      No prescriptions issued by {selectedDoctor.name} yet.
                     </div>
-
-                    <div className="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs space-y-2 hover:border-emerald-300 transition-all">
-                      <div className="flex items-center justify-between">
-                        <span className="font-extrabold text-slate-900 text-sm">Azithromycin 500mg</span>
-                        <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-[10px] font-bold">
-                          Pending
-                        </span>
-                      </div>
-                      <p className="text-xs text-slate-600">1 tablet daily after food for 5 days.</p>
-                      <p className="text-[11px] text-slate-400 font-medium">Patient: Bashiir Dahir</p>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {selectedDoctorPrescriptions.map((rx: any) => (
+                        <div key={rx.id} className="bg-white rounded-2xl p-4 border border-rose-200/80 shadow-xs space-y-2 hover:border-emerald-300 transition-all">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-extrabold text-slate-900 text-sm truncate">
+                              {rx.rx_number ? `${rx.rx_number} — ` : ''}{rx.medication || 'Prescription'}
+                            </span>
+                            <span className={`px-2.5 py-0.5 rounded-full border text-[10px] font-bold shrink-0 ${
+                              ['completed', 'dispensed'].includes(String(rx.status || '').toLowerCase())
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}>
+                              {rx.status || 'Pending'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-600">{rx.dosage || rx.notes || 'As directed'}</p>
+                          <p className="text-[11px] text-slate-400 font-medium">
+                            Patient: {rx.patient_name} ({rx.patient_id})
+                          </p>
+                        </div>
+                      ))}
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 
@@ -1205,28 +1602,32 @@ export default function AdminDoctorsManagementPage() {
                     <div className="flex items-center gap-2">
                       <Clock className="w-5 h-5 text-[#D90B6F]" />
                       <h3 className="text-sm font-black uppercase tracking-wider text-slate-800">
-                        Doctor Audit & Activity Trail
+                        Doctor Audit &amp; Activity Trail
                       </h3>
                     </div>
-                    <span className="text-xs text-slate-500">Security & event logging</span>
+                    <span className="text-xs text-slate-500">{selectedDoctorActivity.length} live events</span>
                   </div>
 
-                  <div className="relative pl-6 space-y-5 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-rose-200">
-                    <div className="relative">
-                      <div className="absolute -left-6 top-1 w-4 h-4 rounded-full bg-[#D90B6F] border-2 border-white shadow-sm"></div>
-                      <div className="bg-white p-3.5 rounded-2xl border border-rose-200/80 shadow-2xs space-y-1">
-                        <p className="font-bold text-slate-900">Completed Consultation for Sahra Hassan (P-9847)</p>
-                        <span className="text-[11px] text-slate-400 font-mono">Today, 09:45 AM &bull; Suite {selectedDoctor.room_no}</span>
-                      </div>
+                  {selectedDoctorActivity.length === 0 ? (
+                    <div className="bg-white rounded-3xl p-8 border border-rose-200/80 text-center text-slate-400 font-medium">
+                      No recorded clinical activity for {selectedDoctor.name} yet.
                     </div>
-                    <div className="relative">
-                      <div className="absolute -left-6 top-1 w-4 h-4 rounded-full bg-emerald-500 border-2 border-white shadow-sm"></div>
-                      <div className="bg-white p-3.5 rounded-2xl border border-rose-200/80 shadow-2xs space-y-1">
-                        <p className="font-bold text-slate-900">Checked in at Cardiology Clinic</p>
-                        <span className="text-[11px] text-slate-400 font-mono">Today, 07:55 AM</span>
-                      </div>
+                  ) : (
+                    <div className="relative pl-6 space-y-5 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-rose-200">
+                      {selectedDoctorActivity.map(ev => (
+                        <div key={ev.id} className="relative">
+                          <div className={`absolute -left-6 top-1 w-4 h-4 rounded-full ${ev.color} border-2 border-white shadow-sm`}></div>
+                          <div className="bg-white p-3.5 rounded-2xl border border-rose-200/80 shadow-2xs space-y-1">
+                            <p className="font-bold text-slate-900">{ev.title}</p>
+                            <p className="text-[11px] text-slate-600">{ev.subtitle}</p>
+                            <span className="text-[11px] text-slate-400 font-mono block">
+                              {ev.timestamp ? new Date(ev.timestamp).toLocaleString() : 'Live'}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
 

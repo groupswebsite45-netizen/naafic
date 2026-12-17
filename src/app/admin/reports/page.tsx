@@ -140,9 +140,15 @@ export default function AdminReportsAnalyticsPage() {
     }
   }
 
-  // Calculated Metrics
+  // Calculated Metrics (only count real settled PAID, non-void, non-PHARMACY_DEBT payments)
   const totalRevenue = useMemo(() => {
-    return payments.reduce((sum, p) => sum + (Number(p.amount) || Number(p.subtotal) || 0), 0)
+    return payments
+      .filter(p => {
+        const st = String(p.status || '').toUpperCase()
+        const svc = String(p.service_type || '').toUpperCase()
+        return st === 'PAID' && !p.is_void && svc !== 'PHARMACY_DEBT'
+      })
+      .reduce((sum, p) => sum + (Number(p.amount) || Number(p.subtotal) || 0), 0)
   }, [payments])
 
   const totalPatientsCount = patients.length
@@ -504,20 +510,35 @@ export default function AdminReportsAnalyticsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 font-medium">
-                  {doctors.map((d, idx) => (
+                  {doctors.map((d, idx) => {
+                    const docName = String(d.full_name || d.name || 'Doctor').trim()
+                    const cleanDoc = docName.toLowerCase().replace(/^(dr|doctor)\.?\s*/i, '').replace(/[^a-z0-9]/g, '')
+                    const seenCount = new Set(
+                      queueVisits
+                        .filter((q: any) => {
+                          if (String(q.status || '').toLowerCase() === 'cancelled') return false
+                          const qDoc = String(q.doctor_name || q.doctor || '').toLowerCase().replace(/^(dr|doctor)\.?\s*/i, '').replace(/[^a-z0-9]/g, '')
+                          return Boolean(cleanDoc && qDoc && (qDoc === cleanDoc || qDoc.includes(cleanDoc) || cleanDoc.includes(qDoc)))
+                        })
+                        .map((q: any) => String(q.patient_id || q.patient_name || q.id).trim().toLowerCase())
+                    ).size
+                    return (
                     <tr key={idx} className="hover:bg-slate-50/70">
-                      <td className="p-3 font-mono font-bold text-[#D90B6F]">{d.doctor_id || `DOC-00${d.id}`}</td>
-                      <td className="p-3 font-bold text-slate-900">{d.name}</td>
-                      <td className="p-3 text-slate-600">{d.department}</td>
-                      <td className="p-3 text-slate-500">{d.specialization}</td>
-                      <td className="p-3 font-bold text-slate-900 font-mono">{d.today_patients_count || d.total_consultations || 12}</td>
+                      <td className="p-3 font-mono font-bold text-[#D90B6F]">{d.doctor_id || `DOC-${String(d.id).padStart(3, '0')}`}</td>
+                      <td className="p-3 font-bold text-slate-900">{docName}</td>
+                      <td className="p-3 text-slate-600">{d.department || 'General Medicine'}</td>
+                      <td className="p-3 text-slate-500">{d.specialization || d.department || 'Medical Specialist'}</td>
+                      <td className="p-3 font-bold text-slate-900 font-mono">{seenCount}</td>
                       <td className="p-3">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700">
-                          Available
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          d.status === 'Inactive' ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-700'
+                        }`}>
+                          {d.status === 'Inactive' ? 'Off Duty' : 'Available'}
                         </span>
                       </td>
                     </tr>
-                  ))}
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -666,11 +687,11 @@ export default function AdminReportsAnalyticsPage() {
                 <tbody className="divide-y divide-slate-100 font-medium">
                   {admissions.map((a, idx) => (
                     <tr key={idx} className="hover:bg-slate-50/70">
-                      <td className="p-3 font-mono font-bold text-indigo-700">{a.bed_no}</td>
-                      <td className="p-3 font-bold text-slate-900">{a.ward_name}</td>
+                      <td className="p-3 font-mono font-bold text-indigo-700">{a.bed_no || '--'}</td>
+                      <td className="p-3 font-bold text-slate-900">{a.ward || a.ward_name || 'General Ward'}</td>
                       <td className="p-3 font-bold text-slate-900">{a.patient_name}</td>
-                      <td className="p-3 text-slate-600">{a.reason || 'Observation'}</td>
-                      <td className="p-3 text-slate-500">{a.doctor_name || 'Attending Doctor'}</td>
+                      <td className="p-3 text-slate-600">{a.diagnosis || a.admission_reason || a.reason || 'Inpatient Care'}</td>
+                      <td className="p-3 text-slate-500">{a.attending_doctor || a.doctor_name || 'Attending Doctor'}</td>
                       <td className="p-3">
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-50 text-indigo-700">
                           {a.status || 'ADMITTED'}

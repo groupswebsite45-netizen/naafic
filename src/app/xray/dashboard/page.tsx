@@ -229,7 +229,7 @@ export default function XRayDashboardPage() {
 
           <div>
             <h1 className="text-base sm:text-lg font-bold text-white tracking-tight leading-tight">Radiology & X-Ray Workstation</h1>
-            <p className="hidden sm:block text-xs font-medium text-emerald-200/70 mt-0.5">SOMALI AMERICAN HOSPITAL Control System</p>
+            <p className="hidden sm:block text-xs font-medium text-emerald-200/70 mt-0.5">NAAFIC SPECIALIST HOSPITAL Control System</p>
           </div>
 
           <div className="hidden md:flex items-center relative w-72 lg:w-96 ml-4">
@@ -321,7 +321,7 @@ export default function XRayDashboardPage() {
                 🩻
               </div>
               <div>
-                <h1 className="font-bold text-white tracking-tight text-xs leading-tight" title="SOMALI AMERICAN HOSPITAL">SOMALI AMERICAN HOSPITAL</h1>
+                <h1 className="font-bold text-white tracking-tight text-xs leading-tight" title="NAAFIC SPECIALIST HOSPITAL">NAAFIC SPECIALIST HOSPITAL</h1>
                 <p className="text-[10px] text-[#00E5A3] font-bold tracking-wider uppercase mt-0.5">X-Ray & Radiology</p>
               </div>
             </div>

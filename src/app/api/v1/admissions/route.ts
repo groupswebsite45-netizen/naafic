@@ -10,6 +10,9 @@ import { isAdminRole, getNormalizedRole, getStaffNameVariants, getReceptionistOw
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const { searchParams } = new URL(req.url)
     const status = searchParams.get('status')
     const patientId = searchParams.get('patient_id')
@@ -123,6 +126,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required' }, { status: 401 })
+    }
     const body = await req.json()
     const {
       patient_id,

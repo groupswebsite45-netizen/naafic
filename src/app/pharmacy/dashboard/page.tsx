@@ -8,6 +8,7 @@ import UserAvatar from '@/components/UserAvatar'
 import PortalPrivacyGuard from '@/components/PortalPrivacyGuard'
 import AdminViewOnlyBanner from '@/components/AdminViewOnlyBanner'
 import HospitalNotificationCenter from '@/components/HospitalNotificationCenter'
+import UserProfileSettingsModal from '@/components/UserProfileSettingsModal'
 import pharmacyService from '@/services/pharmacyService'
 import inventoryService from '@/services/inventoryService'
 import MedicineDetailsModal from '@/components/MedicineDetailsModal'
@@ -23,6 +24,8 @@ import PharmacyNotificationsHub from '@/components/pharmacy/PharmacyNotification
 import PrescriptionBillingModal from '@/components/pharmacy/PrescriptionBillingModal'
 import { printPharmacyReceiptPure, PharmacyReceiptData } from '@/lib/pharmacyReceiptPrint'
 import { printPatientPrescriptionPure, PatientPrescriptionPrintData } from '@/lib/patientPrescriptionPrint'
+import { fetchAndPrintPatientTakeHomePacket } from '@/lib/patientTakeHomePrint'
+import { getTabToken } from '@/lib/tabAuthStorage'
 import { dialog } from '@/lib/dialog'
 import * as XLSX from 'xlsx'
 import {
@@ -34,7 +37,7 @@ import {
   Search, CheckCircle2, Inbox, History, Zap, Check, X, Info,
   ScanBarcode, FileText, FolderOpen, Save, Rocket, Plus, ChevronRight, ChevronDown, LogOut, Menu, PlusCircle,
   LayoutDashboard, MessageSquare, User, Stethoscope, Activity, Sparkles,
-  PanelLeftClose, PanelLeftOpen, RefreshCw
+  PanelLeftClose, PanelLeftOpen, RefreshCw, KeyRound
 } from 'lucide-react'
 import { AdminMagneticButton } from '@/components/admin/AdminPremiumPrimitives'
 
@@ -192,19 +195,20 @@ const getPharmacyUrlPathForCategory = (cat: string): string => {
 }
 
 function getInitialPharmacyCategory(pathname?: string | null): 'dashboard' | 'pos' | 'payments' | 'debts' | 'prescriptions' | 'inventory' | 'suppliers' | 'alerts' | 'reports' | 'messages' | 'notifications' {
-  const currentPath = pathname || (typeof window !== 'undefined' ? window.location.pathname : '')
-  if (currentPath) {
-    const segments = currentPath.split('/').filter(Boolean)
-    if (segments.length >= 2 && segments[0] === 'pharmacy') {
-      return normalizePharmacyCategory(segments[1]) as any
-    }
-  }
   if (typeof window !== 'undefined') {
     const params = new URLSearchParams(window.location.search)
-    const cat = params.get('category')
-    const tab = params.get('tab')
-    if (cat) return normalizePharmacyCategory(cat) as any
-    if (tab) return normalizePharmacyCategory(tab) as any
+    const qTab = params.get('tab') || params.get('category')
+    if (qTab) return normalizePharmacyCategory(qTab) as any
+  }
+  let path = pathname
+  if (!path && typeof window !== 'undefined') {
+    path = window.location.pathname
+  }
+  if (path) {
+    const segments = path.split('/').filter(Boolean)
+    if (segments.length >= 2) {
+      return normalizePharmacyCategory(segments[1]) as any
+    }
   }
   return 'dashboard'
 }
@@ -487,6 +491,13 @@ export default function PharmacyDashboardPage() {
   const [posCustomerId, setPosCustomerId] = useState('')
   const [posCustomerPhone, setPosCustomerPhone] = useState('')
   const [posPaymentMethod, setPosPaymentMethod] = useState<'Cash' | 'EVC Plus' | 'Credit Card' | 'Bank Transfer' | 'Credit / Debt'>('Cash')
+  const [posSaleMode, setPosSaleMode] = useState<'PAID' | 'DEBT'>('PAID')
+  const [posDebtUpfrontPaid, setPosDebtUpfrontPaid] = useState<string>('0')
+  const [posDebtDueDate, setPosDebtDueDate] = useState<string>(() => {
+    const d = new Date()
+    d.setDate(d.getDate() + 14)
+    return d.toISOString().split('T')[0]
+  })
   const [posGlobalDiscount, setPosGlobalDiscount] = useState<number>(0)
   const [posPaidAmount, setPosPaidAmount] = useState<number>(0)
   const [posProcessing, setPosProcessing] = useState(false)
@@ -907,6 +918,7 @@ export default function PharmacyDashboardPage() {
     }).slice(0, 8)
   }, [alerts, pharmacyRequests])
   const [showProfileModal, setShowProfileModal] = useState(false)
+  const [profileModalTab, setProfileModalTab] = useState<'profile' | 'password'>('profile')
   const [profileTab, setProfileTab] = useState<'info' | 'security'>('info')
   const [profileForm, setProfileForm] = useState({
     full_name: '',
@@ -1702,9 +1714,33 @@ export default function PharmacyDashboardPage() {
     return exp !== '' && exp < todayStr
   }).length, [batches, todayStr])
 
+  // Helper: Identify prescriptions referred to an External Pharmacy ("Banaanka ka soo iibso")
+  // External prescriptions are NEVER billed inside Hospital Medication Payments
+  const isExternalPharmacyRx = (p: any): boolean => {
+    const s = String(p?.status || '').toUpperCase()
+    const ds = String(p?.dispense_status || '').toUpperCase()
+    const ps = String(p?.payment_status || '').toUpperCase()
+    const n = String(p?.notes || '').toUpperCase()
+    return (
+      ds === 'EXTERNAL_PHARMACY' ||
+      ps.includes('EXTERNAL') ||
+      s.includes('EXTERNAL') ||
+      n.includes('[EXTERNAL PHARMACY]') ||
+      (Array.isArray(p?.items) &&
+        p.items.length > 0 &&
+        p.items.every((it: any) => String(it?.dispense_status || '').toUpperCase() === 'EXTERNAL_PHARMACY'))
+    )
+  }
+
+  // Only hospital-billable prescriptions appear in Medication Payments (excludes External Pharmacy & Cancelled)
+  const billablePrescriptions = useMemo(
+    () => prescriptions.filter(p => !isExternalPharmacyRx(p) && String(p?.status || '').toUpperCase() !== 'CANCELLED'),
+    [prescriptions]
+  )
+
   // Count of prescriptions with pending payment (patients who owe medication fees)
   const pendingMedicationPaymentsCount = useMemo(() => {
-    return prescriptions.filter(p => {
+    return billablePrescriptions.filter(p => {
       const s = (p.status || '').toUpperCase()
       const ds = (p.dispense_status || '').toUpperCase()
       if (s === 'CANCELLED') return false
@@ -2320,16 +2356,6 @@ export default function PharmacyDashboardPage() {
         notes: officialRemarks
       })
 
-      // Also ensure prescription payment & dispense statuses are finalized
-      await pharmacyService.updatePrescription(rxId, {
-        status: 'DISPENSED',
-        dispense_status: 'DISPENSED',
-        dispensed_by: pharmacistName,
-        dispensed_at: dispenseDate,
-        quantity: dispenseQty,
-        notes: officialRemarks
-      })
-
       // Broadcast completion event across hospital system
       broadcastRealtimeEvent({
         type: HMS_EVENTS.PRESCRIPTION_UPDATED,
@@ -2343,7 +2369,7 @@ export default function PharmacyDashboardPage() {
       setSelectedPrescription(null)
       loadAllPharmacyData()
     } catch (err: any) {
-      alert(`Dispensing error: ${err.message}`)
+      alert(`Dispensing error: ${err?.response?.data?.detail || err?.message || 'Failed to dispense medication'}`)
     } finally {
       setDispensingInProgress(false)
     }
@@ -3264,6 +3290,14 @@ export default function PharmacyDashboardPage() {
     const discRes = validateAmount(posGlobalDiscount ?? 0, 'Discount', 0, posCartSubtotal)
     if (!discRes.valid) { alert(discRes.error); return }
 
+    const isDebtSale = customerType === 'REGISTERED' && (posSaleMode === 'DEBT' || posPaymentMethod === 'Credit / Debt')
+    if (isDebtSale && (!posCustomerId || posCustomerId === 'WALK-IN' || !posCustomerName || posCustomerName.trim().toLowerCase() === 'walk-in customer')) {
+      alert('Please select a Registered Customer before issuing a Credit / Debt (Dayn) sale.')
+      return
+    }
+    const upfrontPaidNum = isDebtSale ? Math.min(posCartTotal, Math.max(0, Number(posDebtUpfrontPaid) || 0)) : posCartTotal
+    const remainingDebtNum = isDebtSale ? Math.max(0, Number((posCartTotal - upfrontPaidNum).toFixed(2))) : 0
+
     setPosProcessing(true)
     try {
       const payload = {
@@ -3286,17 +3320,29 @@ export default function PharmacyDashboardPage() {
         discount: posGlobalDiscount,
         tax: 0,
         total_amount: posCartTotal,
-        payment_method: posPaymentMethod,
-        payment_status: 'Paid',
-        status: 'Paid',
-        notes: `POS direct sale to ${posCustomerName} (${customerType})`
+        paid_amount: upfrontPaidNum,
+        is_debt: isDebtSale && remainingDebtNum > 0,
+        due_date: isDebtSale ? posDebtDueDate : undefined,
+        payment_method: isDebtSale && remainingDebtNum > 0 ? 'Credit / Debt' : posPaymentMethod,
+        payment_status: isDebtSale && remainingDebtNum > 0 ? (upfrontPaidNum > 0 ? 'Partially Paid' : 'Unpaid') : 'Paid',
+        status: isDebtSale && remainingDebtNum > 0 ? (upfrontPaidNum > 0 ? 'Partially Paid' : 'Unpaid') : 'Paid',
+        notes: isDebtSale && remainingDebtNum > 0
+          ? `POS Credit/Debt (Dayn) to ${posCustomerName} — Paid $${upfrontPaidNum.toFixed(2)}, Debt $${remainingDebtNum.toFixed(2)} (Due: ${posDebtDueDate})`
+          : `POS direct sale to ${posCustomerName} (${customerType})`
       }
 
       const res = await pharmacyService.createSale(payload)
-      showToast(`✓ Sale completed! Invoice #${res.data?.invoice_no || res.sale?.invoice_no}`)
+      showToast(
+        isDebtSale && remainingDebtNum > 0
+          ? `✓ Credit / Debt (Dayn) recorded ($${remainingDebtNum.toFixed(2)} balance) in Customer Debt Ledger! Invoice #${res.data?.invoice_no || res.sale?.invoice_no}`
+          : `✓ Sale completed! Invoice #${res.data?.invoice_no || res.sale?.invoice_no}`
+      )
       setSelectedSaleReceipt(res.sale || res.data || payload)
       setPosCart([])
       setPosGlobalDiscount(0)
+      setPosSaleMode('PAID')
+      setPosDebtUpfrontPaid('0')
+      if (posPaymentMethod === 'Credit / Debt') setPosPaymentMethod('Cash')
       loadAllPharmacyData()
     } catch (err: any) {
       alert(`Sale Error: ${err.message || 'Failed to complete sale'}`)
@@ -3649,16 +3695,22 @@ export default function PharmacyDashboardPage() {
     setRxPaymentDiscount(0)
     setRxPaymentTax(0)
 
+    const dbTotalRaw = Number(rx.total_amount || 0)
+    const fallbackQty = Number(rx.quantity) || 1
+    const fallbackUnitPrice = dbTotalRaw > 0 && fallbackQty > 0 ? Number((dbTotalRaw / fallbackQty).toFixed(2)) : 0
+
     const rawItems = (rx.items && rx.items.length > 0) ? rx.items : [{
       id: rx.id,
       medicine_name: rx.medication || 'Prescription Medicine',
       strength: rx.strength || '',
       dosage_form: rx.dosage_form || 'Capsules',
-      quantity: rx.quantity || 1,
+      quantity: fallbackQty,
       dispensed_quantity: rx.dispensed_quantity || 0,
-      unit_price: 0,
-      total_price: 0
+      unit_price: fallbackUnitPrice,
+      total_price: dbTotalRaw
     }]
+
+    const totalRawPrescribedQty = rawItems.reduce((s: number, it: any) => s + (Number(it.quantity) || 1), 0)
 
     const rows = rawItems.map((it: any, idx: number) => {
       const medName = (it.medicine_name || it.medicine || it.name || 'Medicine').trim()
@@ -3669,17 +3721,27 @@ export default function PharmacyDashboardPage() {
 
       const availableStock = matched ? Number(matched.quantity) : (it.available_stock !== undefined ? Number(it.available_stock) : 0)
       const invPrice = matched ? Number(matched.selling_price) : 0
-
-      // Unit price: Honor locked price if already present, otherwise strictly retrieve selling_price from Pharmacy Inventory
-      const uPrice = (Number(it.unit_price) && Number(it.unit_price) > 0 && Number(it.unit_price) !== 5.0 && Number(it.unit_price) !== 12.0)
-        ? Number(it.unit_price)
-        : (invPrice > 0 ? invPrice : (Number(it.unit_price) > 0 ? Number(it.unit_price) : 0.50))
-
       const prescribedQty = Number(it.quantity) || 1
+      const itemSavedPrice = Number(it.unit_price) > 0
+        ? Number(it.unit_price)
+        : (Number(it.total_price) > 0 && prescribedQty > 0 ? Number((Number(it.total_price) / prescribedQty).toFixed(2)) : 0)
+      const rxHasPaymentHistory = Number(rx.paid_amount || 0) > 0 || dbTotalRaw > 0
+
+      // Unit price: Honor locked price saved on prescription/items first; fall back to inventory selling_price or DB total
+      const uPrice = rxHasPaymentHistory && itemSavedPrice > 0
+        ? itemSavedPrice
+        : (itemSavedPrice > 0 && itemSavedPrice !== 5.0 && itemSavedPrice !== 12.0)
+          ? itemSavedPrice
+          : (invPrice > 0
+              ? invPrice
+              : (itemSavedPrice > 0
+                  ? itemSavedPrice
+                  : (dbTotalRaw > 0 && totalRawPrescribedQty > 0 ? Number((dbTotalRaw / totalRawPrescribedQty).toFixed(2)) : 0.50)))
+
       const alreadyDisp = Number(it.dispensed_quantity) || 0
       const remainingQty = Math.max(0, prescribedQty - alreadyDisp)
 
-      // Default quantity to dispense today: starts at 0 so user can select percentage (25%, 50%, 75%, 100%)
+      // Default quantity to dispense today: starts at 0 so user can enter amount ($) OR select units/percentage
       const qtyToDispense = 0
       const isShortage = false
       const shortage = 0
@@ -3703,90 +3765,99 @@ export default function PharmacyDashboardPage() {
       }
     })
 
+    const rowsTotal = Number(rows.reduce((sum, r) => sum + (r.prescribed_quantity * r.unit_price), 0).toFixed(2))
+    const grandTotal = Number(Math.max(rowsTotal, dbTotalRaw).toFixed(2))
+
+    // Keep single-item unit_price aligned with DB total_amount when DB total is authoritative
+    if (dbTotalRaw > rowsTotal + 0.01 && rows.length === 1 && rows[0].prescribed_quantity > 0) {
+      rows[0].unit_price = Number((dbTotalRaw / rows[0].prescribed_quantity).toFixed(2))
+    }
+
     setRxPricingRows(rows)
 
-    const grandTotal = Number(rows.reduce((sum, r) => sum + (r.prescribed_quantity * r.unit_price), 0).toFixed(2))
-    const isPaidStatus = (rx.payment_status || '').toUpperCase() === 'PAID' || rx.reception_verified || rx.reception_stamped || rx.status === 'Active Medication' || rx.status === 'Completed' || rx.status === 'Medication Completed'
+    const payStatusUpper = String(rx.payment_status || '').trim().toUpperCase()
+    const isExplicitlyPaidInFull = payStatusUpper === 'PAID'
 
     let alreadyPaidTotal = Number(rx.paid_amount || 0)
-    if (isPaidStatus && alreadyPaidTotal <= 0) {
+    if (isExplicitlyPaidInFull && alreadyPaidTotal <= 0) {
       alreadyPaidTotal = grandTotal
     }
 
-    const remainingBal = isPaidStatus && alreadyPaidTotal >= grandTotal
+    const remainingBal = (isExplicitlyPaidInFull && alreadyPaidTotal >= grandTotal - 0.01)
       ? 0
       : Math.max(0, Number((grandTotal - alreadyPaidTotal).toFixed(2)))
 
     setRxPaymentPrescriptionTotal(grandTotal)
-    setRxPaymentAlreadyPaid(isPaidStatus && alreadyPaidTotal < grandTotal ? grandTotal : Number(alreadyPaidTotal.toFixed(2)))
+    setRxPaymentAlreadyPaid(Number(alreadyPaidTotal.toFixed(2)))
     setRxPaymentRemainingBalance(remainingBal)
     setRxPaymentInputAmount('0.00')
   }
 
   // Preset Percentage Selection (25%, 50%, 75%, 100%)
   const handleRxPercentagePreset = (fraction: number) => {
-    setRxPricingRows(prev => {
-      const isAlreadyPaid = rxPaymentRemainingBalance <= 0 || (selectedPrescriptionForPayment?.payment_status || '').toUpperCase() === 'PAID' || selectedPrescriptionForPayment?.reception_verified || selectedPrescriptionForPayment?.reception_stamped
+    const isAlreadyPaid = rxPaymentRemainingBalance <= 0.005
 
-      const updated = prev.map(item => {
-        const baseQty = item.remaining_quantity
-        if (baseQty <= 0) return item
+    const updated = rxPricingRows.map(item => {
+      const baseQty = item.remaining_quantity
+      if (baseQty <= 0) return item
 
-        let targetQty = Math.round(baseQty * fraction)
-        if (fraction === 1.0) targetQty = baseQty
-        else if (fraction > 0 && targetQty === 0 && baseQty > 0) targetQty = 1
-        targetQty = Math.min(baseQty, Math.max(0, targetQty))
+      let targetQty = Math.round(baseQty * fraction)
+      if (fraction === 1.0) targetQty = baseQty
+      else if (fraction > 0 && targetQty === 0 && baseQty > 0) targetQty = 1
+      targetQty = Math.min(baseQty, Math.max(0, targetQty))
 
-        const cost = Number((targetQty * item.unit_price).toFixed(2))
-        return {
-          ...item,
-          quantity_to_dispense: targetQty,
-          line_total: cost,
-          is_shortage: targetQty > item.available_stock,
-          shortage: Math.max(0, targetQty - item.available_stock)
-        }
-      })
-
-      if (isAlreadyPaid) {
-        setRxPaymentInputAmount('0.00')
-      } else {
-        const totalLineCost = Number(updated.reduce((sum, r) => sum + r.line_total, 0).toFixed(2))
-        const newPayAmt = Math.min(rxPaymentRemainingBalance, totalLineCost)
-        setRxPaymentInputAmount(newPayAmt.toFixed(2))
+      const cost = Number((targetQty * item.unit_price).toFixed(2))
+      return {
+        ...item,
+        quantity_to_dispense: targetQty,
+        line_total: cost,
+        is_shortage: targetQty > item.available_stock,
+        shortage: Math.max(0, targetQty - item.available_stock)
       }
-      return updated
     })
+
+    setRxPricingRows(updated)
+    if (isAlreadyPaid) {
+      setRxPaymentInputAmount('0.00')
+    } else if (fraction >= 1.0) {
+      // Full remaining selection settles the exact remaining balance
+      setRxPaymentInputAmount(rxPaymentRemainingBalance.toFixed(2))
+    } else {
+      const cumulativeValueAfter = Number(
+        updated.reduce((sum, r) => sum + ((r.already_dispensed + r.quantity_to_dispense) * r.unit_price), 0).toFixed(2)
+      )
+      const netAdditionalDue = Math.max(0, Number((cumulativeValueAfter - rxPaymentAlreadyPaid).toFixed(2)))
+      const fallbackBalancePortion = Number((rxPaymentRemainingBalance * fraction).toFixed(2))
+      const newPayAmt = cumulativeValueAfter > 0
+        ? Math.min(rxPaymentRemainingBalance, netAdditionalDue)
+        : Math.min(rxPaymentRemainingBalance, fallbackBalancePortion)
+      setRxPaymentInputAmount(newPayAmt.toFixed(2))
+    }
   }
 
   // Bidirectional Calculation: Pharmacist enters Payment Amount
-  // Automatically calculate: Dispensable Quantity = Payment Amount ÷ Unit Price
+  // Automatically calculate dispensable quantity accounting for any prepaid credit from prior partial visits!
   const handleRxPaymentAmountChange = (amountStr: string) => {
     setRxPaymentInputAmount(amountStr)
     const enteredAmt = Math.max(0, parseFloat(amountStr) || 0)
+    const isSettlingFullBalance = rxPaymentRemainingBalance > 0 && enteredAmt >= rxPaymentRemainingBalance - 0.005
 
     setRxPricingRows(prev => {
-      if (prev.length === 1) {
-        const item = prev[0]
-        const unitPrice = item.unit_price > 0 ? item.unit_price : 0.50
-        const calculatedQty = Math.floor(enteredAmt / unitPrice)
-        const cappedQty = Math.min(item.remaining_quantity, Math.max(0, calculatedQty))
-        return [{
-          ...item,
-          quantity_to_dispense: cappedQty,
-          line_total: Number((cappedQty * unitPrice).toFixed(2)),
-          is_shortage: cappedQty > item.available_stock,
-          shortage: Math.max(0, cappedQty - item.available_stock)
-        }]
-      }
+      const alreadyDispensedValue = prev.reduce(
+        (sum, item) => sum + (item.already_dispensed * (item.unit_price > 0 ? item.unit_price : 0.50)),
+        0
+      )
+      // Total effective credit available for today's remaining units = (alreadyPaid + enteredAmt) - alreadyDispensedValue
+      let fundsRemaining = Math.max(0, Number(((rxPaymentAlreadyPaid + enteredAmt) - alreadyDispensedValue).toFixed(4)))
 
-      // If multi-item prescription: sequentially allocate affordable quantity per item
-      let fundsRemaining = enteredAmt
       return prev.map(item => {
         const unitPrice = item.unit_price > 0 ? item.unit_price : 0.50
-        const affordableQty = Math.floor(fundsRemaining / unitPrice)
-        const cappedQty = Math.min(item.remaining_quantity, Math.max(0, affordableQty))
+        const calculatedQty = isSettlingFullBalance
+          ? item.remaining_quantity
+          : Math.floor((fundsRemaining + 0.0001) / unitPrice)
+        const cappedQty = Math.min(item.remaining_quantity, Math.max(0, calculatedQty))
         const cost = Number((cappedQty * unitPrice).toFixed(2))
-        fundsRemaining = Math.max(0, fundsRemaining - cost)
+        fundsRemaining = Math.max(0, Number((fundsRemaining - cost).toFixed(4)))
         return {
           ...item,
           quantity_to_dispense: cappedQty,
@@ -3799,32 +3870,38 @@ export default function PharmacyDashboardPage() {
   }
 
   // Bidirectional Calculation: Pharmacist adjusts Quantity to Dispense
-  // Automatically calculate: Payment Amount = Dispensable Quantity × Unit Price
+  // Automatically calculate required additional payment accounting for prior prepaid credit
   const handleRxQuantityToDispenseChange = (rowIndex: number, newQty: number) => {
-    setRxPricingRows(prev => {
-      const isAlreadyPaid = rxPaymentRemainingBalance <= 0 || (selectedPrescriptionForPayment?.payment_status || '').toUpperCase() === 'PAID' || selectedPrescriptionForPayment?.reception_verified || selectedPrescriptionForPayment?.reception_stamped
+    const isAlreadyPaid = rxPaymentRemainingBalance <= 0.005
 
-      const updated = prev.map((item, idx) => {
-        if (idx !== rowIndex) return item
-        const validQty = Math.min(item.remaining_quantity, Math.max(0, newQty))
-        return {
-          ...item,
-          quantity_to_dispense: validQty,
-          line_total: Number((validQty * item.unit_price).toFixed(2)),
-          is_shortage: validQty > item.available_stock,
-          shortage: Math.max(0, validQty - item.available_stock)
-        }
-      })
-
-      if (!isAlreadyPaid) {
-        const totalRequiredAmt = Number(updated.reduce((sum, r) => sum + r.line_total, 0).toFixed(2))
-        const cappedAmt = Math.min(rxPaymentRemainingBalance, totalRequiredAmt)
-        setRxPaymentInputAmount(cappedAmt.toFixed(2))
-      } else {
-        setRxPaymentInputAmount('0.00')
+    const updated = rxPricingRows.map((item, idx) => {
+      if (idx !== rowIndex) return item
+      const validQty = Math.min(item.remaining_quantity, Math.max(0, newQty))
+      return {
+        ...item,
+        quantity_to_dispense: validQty,
+        line_total: Number((validQty * item.unit_price).toFixed(2)),
+        is_shortage: validQty > item.available_stock,
+        shortage: Math.max(0, validQty - item.available_stock)
       }
-      return updated
     })
+
+    setRxPricingRows(updated)
+    if (!isAlreadyPaid) {
+      const isDispensingAllRemaining = updated.every(r => r.quantity_to_dispense >= r.remaining_quantity) && updated.some(r => r.remaining_quantity > 0)
+      if (isDispensingAllRemaining) {
+        setRxPaymentInputAmount(rxPaymentRemainingBalance.toFixed(2))
+      } else {
+        const cumulativeValueAfter = Number(
+          updated.reduce((sum, r) => sum + ((r.already_dispensed + r.quantity_to_dispense) * r.unit_price), 0).toFixed(2)
+        )
+        const netAdditionalDue = Math.max(0, Number((cumulativeValueAfter - rxPaymentAlreadyPaid).toFixed(2)))
+        const cappedAmt = Math.min(rxPaymentRemainingBalance, netAdditionalDue)
+        setRxPaymentInputAmount(cappedAmt.toFixed(2))
+      }
+    } else {
+      setRxPaymentInputAmount('0.00')
+    }
   }
 
   // Handle Prescription Payment Approval & Partial Dispensing Submit
@@ -3832,25 +3909,33 @@ export default function PharmacyDashboardPage() {
     e.preventDefault()
     if (!selectedPrescriptionForPayment) return
 
-    const isAlreadyPaid = rxPaymentRemainingBalance <= 0 || (selectedPrescriptionForPayment.payment_status || '').toUpperCase() === 'PAID' || selectedPrescriptionForPayment.reception_verified || selectedPrescriptionForPayment.reception_stamped
+    const isAlreadyPaid = rxPaymentRemainingBalance <= 0.005
 
-    const payAmt = Number(rxPaymentInputAmount) || 0
-    if (!isAlreadyPaid && payAmt <= 0 && rxPaymentRemainingBalance > 0) {
+    const rawPayAmt = Number(rxPaymentInputAmount) || 0
+    const payAmt = isAlreadyPaid ? 0 : Math.min(rxPaymentRemainingBalance, Math.max(0, Number(rawPayAmt.toFixed(2))))
+    const cumulativeValueAfter = Number(
+      rxPricingRows.reduce((sum, r) => sum + ((r.already_dispensed + r.quantity_to_dispense) * r.unit_price), 0).toFixed(2)
+    )
+    const prepaidCoversSelected = rxPricingRows.some(r => r.quantity_to_dispense > 0) && (rxPaymentAlreadyPaid + 0.01 >= cumulativeValueAfter)
+
+    if (!isAlreadyPaid && !prepaidCoversSelected && payAmt <= 0 && rxPaymentRemainingBalance > 0) {
       alert('Please enter a valid payment amount greater than $0.00.')
       return
     }
 
+    const totalRemainingUnits = rxPricingRows.reduce((sum, r) => sum + r.remaining_quantity, 0)
     const totalToDispense = rxPricingRows.reduce((sum, r) => sum + r.quantity_to_dispense, 0)
-    if (totalToDispense <= 0) {
-      alert('Please specify at least 1 unit to dispense today.')
+    if (totalRemainingUnits > 0 && totalToDispense <= 0 && payAmt <= 0) {
+      alert('Please enter a payment amount ($) or select at least 1 unit to dispense today.')
       return
     }
 
     setRxPaymentProcessing(true)
     try {
+      const targetRxId = selectedPrescriptionForPayment.id ?? selectedPrescriptionForPayment.prescription_id
       const res = await pharmacyService.processPrescriptionPayment({
-        prescription_ids: [selectedPrescriptionForPayment.id],
-        prescription_id: selectedPrescriptionForPayment.id,
+        prescription_ids: [targetRxId],
+        prescription_id: targetRxId,
         patient_name: selectedPrescriptionForPayment.patient_name,
         patient_id: selectedPrescriptionForPayment.patient_id,
         doctor_name: selectedPrescriptionForPayment.doctor_name,
@@ -3912,7 +3997,8 @@ export default function PharmacyDashboardPage() {
       setSelectedPrescriptionForPayment(null)
       loadAllPharmacyData()
     } catch (err: any) {
-      alert(`Payment Approval Error: ${err.message || 'Failed to approve payment'}`)
+      const serverMsg = err?.response?.data?.error || err?.response?.data?.detail || err?.message || 'Failed to approve payment'
+      alert(`Payment Approval Error: ${serverMsg}`)
     } finally {
       setRxPaymentProcessing(false)
     }
@@ -4052,17 +4138,41 @@ export default function PharmacyDashboardPage() {
     printPatientPrescriptionPure(printData)
   }
 
-  // Refer Out-of-Stock / Unavailable Prescribed Medicine(s) to External Pharmacy & Print Official Doctor's Rx
-  const handleReferExternalAndPrint = async (rx: any, targetItemIds?: number[]) => {
+  // Print Complete Take-Home Patient Packet: Doctor's Prescription + Lab Results + Radiology Report
+  const handlePrintFullTakeHomePacket = async (rx: any, isExternalOverride?: boolean) => {
+    if (!rx) return
+    showToast('🖨️ Preparing complete take-home packet (Prescription + Lab + Radiology)...')
+    await fetchAndPrintPatientTakeHomePacket({
+      patientId: rx.patient_id,
+      patientName: rx.patient_name,
+      prescriptionId: rx.id,
+      isExternalPharmacy: isExternalOverride,
+      fallbackRx: rx
+    })
+  }
+
+  // Allow ANY unpaid prescribed medicine(s) to be purchased outside (External Pharmacy — $0 hospital fee)
+  // and immediately print the patient's Complete Take-Home Packet (Doctor's Rx + Lab + Radiology)
+  const handleReferExternalAndPrint = async (rx: any, targetItemIds?: number[], customReason?: string) => {
     if (!rx?.id) return
+    const ok = await dialog.confirm(
+      'Buy Outside (External Pharmacy)',
+      `Authorize ${rx.patient_name || 'this patient'} to purchase prescribed medication at an external pharmacy ($0.00 hospital pharmacy fee) and print their complete Doctor Prescription + Lab + Radiology take-home packet?`
+    )
+    if (!ok) return
+
     setTrackingProcessing(true)
     try {
+      const token = typeof window !== 'undefined' ? getTabToken() : null
       const res = await fetch(`/api/v1/prescriptions/${rx.id}/external`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           item_ids: targetItemIds && targetItemIds.length > 0 ? targetItemIds : undefined,
-          reason: 'Out of stock in NAAFIC Hospital Pharmacy — Patient authorized to buy from external pharmacy with signed Doctor Prescription'
+          reason: customReason || 'Patient opted to buy prescribed medication at an external pharmacy ($0.00 hospital pharmacy fee)'
         })
       })
       const data = await res.json()
@@ -4073,27 +4183,30 @@ export default function PharmacyDashboardPage() {
       const updatedRx = data.prescription || rx
       setPrescriptions(prev => prev.map(p => p.id === updatedRx.id ? { ...p, ...updatedRx } : p))
       setSelectedTrackingRx((prev: any) => (prev && prev.id === updatedRx.id ? { ...prev, ...updatedRx } : prev))
-      showToast(`✓ ${data.message || 'Referred to External Pharmacy & printing Doctor Prescription...'}`)
+      showToast(`✓ ${data.message || 'Authorized for External Pharmacy ($0) — Printing Prescription + Lab + Radiology...'}`)
 
       broadcastRealtimeEvent({
         type: HMS_EVENTS.PRESCRIPTION_UPDATED,
         sender: 'Pharmacy Dispensary',
         patientId: updatedRx.patient_id,
         patientName: updatedRx.patient_name,
-        message: `Out-of-stock medicine(s) for ${updatedRx.patient_name} referred to External Pharmacy with Doctor Rx.`
+        message: `Medication for ${updatedRx.patient_name} authorized for External Pharmacy purchase ($0 hospital fee).`
       })
       broadcastRealtimeEvent({
         type: HMS_EVENTS.PAYMENT_UPDATED,
         sender: 'Pharmacy Dispensary',
         patientId: updatedRx.patient_id,
         patientName: updatedRx.patient_name,
-        message: `Adjusted hospital prescription billing after External Pharmacy referral for ${updatedRx.patient_name}.`
+        message: `Adjusted hospital prescription billing ($0 External Pharmacy) for ${updatedRx.patient_name}.`
       })
 
-      // Print official NAAFIC Doctor's Prescription sheet immediately for the patient
-      handlePrintPatientPrescription(updatedRx, {
+      // Print complete take-home packet (Doctor's Rx + Lab Results + Radiology Report) immediately
+      await fetchAndPrintPatientTakeHomePacket({
+        patientId: updatedRx.patient_id,
+        patientName: updatedRx.patient_name,
+        prescriptionId: updatedRx.id,
         isExternalPharmacy: true,
-        filterItemIds: targetItemIds
+        fallbackRx: updatedRx
       })
       loadAllPharmacyData()
     } catch (err: any) {
@@ -4285,6 +4398,7 @@ export default function PharmacyDashboardPage() {
         prescription_id: rxId,
         patient_id: rx.patient_id,
         pharmacist_name: pName,
+        action: 'COMPLETE',
         quantity: 0,
         notes: 'Prescription regimen fully finalized as Medication Completed by Pharmacy'
       })
@@ -4840,26 +4954,39 @@ export default function PharmacyDashboardPage() {
                       <div className="text-[10px] text-white/70 truncate">{user?.email || 'pharmacy@naafic.com'}</div>
                     </div>
                     <button
+                      type="button"
                       onClick={() => {
+                        setProfileModalTab('profile')
                         setShowProfileDropdown(false)
                         setShowProfileModal(true)
                       }}
-                      className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#F5F7FC] font-semibold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors"
+                      className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
                     >
-                      <span className="w-6 h-6 rounded-lg bg-[#061B3A]/10 text-[#061B3A] flex items-center justify-center shrink-0">
-                        <User className="w-3.5 h-3.5" />
-                      </span>
+                      <User className="w-4 h-4 text-[#061B3A] group-hover:text-[#F50078] shrink-0 transition-colors" />
                       <span>Edit Profile</span>
                     </button>
                     <button
-                      onClick={handleLogout}
-                      className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#F50078] flex items-center gap-2.5 cursor-pointer mt-1 border-t border-[#061B3A]/10 pt-2 transition-colors"
+                      type="button"
+                      onClick={() => {
+                        setProfileModalTab('password')
+                        setShowProfileDropdown(false)
+                        setShowProfileModal(true)
+                      }}
+                      className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
                     >
-                      <span className="w-6 h-6 rounded-lg bg-[#FFF0F7] text-[#F50078] flex items-center justify-center shrink-0">
-                        <LogOut className="w-3.5 h-3.5" />
-                      </span>
-                      <span>Sign Out</span>
+                      <KeyRound className="w-4 h-4 text-[#F50078] shrink-0" />
+                      <span>Change Password</span>
                     </button>
+                    <div className="pt-1.5 mt-1.5 border-t border-[#061B3A]/10">
+                      <button
+                        type="button"
+                        onClick={handleLogout}
+                        className="w-full px-3 py-2 text-left rounded-xl bg-[#FFF0F7] hover:bg-[#F50078] font-extrabold text-[#F50078] hover:text-white flex items-center gap-2.5 cursor-pointer transition-all"
+                      >
+                        <LogOut className="w-4 h-4 shrink-0" />
+                        <span>Sign Out</span>
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -5015,7 +5142,7 @@ export default function PharmacyDashboardPage() {
                   }`}
                 >
                   <ClipboardList className="w-4 h-4 shrink-0" />
-                  <span>Billing Queue ({prescriptions.length})</span>
+                  <span>Billing Queue ({billablePrescriptions.length})</span>
                 </button>
                 <button
                   type="button"
@@ -5413,6 +5540,9 @@ export default function PharmacyDashboardPage() {
                                       checked={customerType === 'WALK_IN'}
                                       onChange={() => {
                                         setCustomerType('WALK_IN')
+                                        setPosSaleMode('PAID')
+                                        setPosDebtUpfrontPaid('0')
+                                        if (posPaymentMethod === 'Credit / Debt') setPosPaymentMethod('Cash')
                                         setPosCustomerName('Walk-in Customer')
                                         setPosCustomerId('WALK-IN')
                                       }}
@@ -5561,30 +5691,114 @@ export default function PharmacyDashboardPage() {
                                   </div>
                                 </div>
 
-                                {/* Payment Method Selector */}
-                                <div>
-                                  <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                                    PAYMENT METHOD
-                                  </label>
-                                  <select
-                                    value={posPaymentMethod}
-                                    onChange={(e) => setPosPaymentMethod(e.target.value as any)}
-                                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 font-bold text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
-                                  >
-                                    <option value="Cash">Cash</option>
-                                    <option value="EVC Plus">EVC Plus / Mobile Money</option>
-                                    <option value="Credit Card">Credit / Debit Card</option>
-                                    <option value="Bank Transfer">Bank Transfer</option>
-                                  </select>
-                                </div>
+                                {/* Sale Type Toggle for Registered Customers: Pay Now vs Credit / Debt (Dayn) */}
+                                {customerType === 'REGISTERED' && (
+                                  <div className="space-y-2 pt-1">
+                                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                                      PAYMENT TYPE (NOOCA BIXINTA)
+                                    </label>
+                                    <div className="grid grid-cols-2 gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPosSaleMode('PAID')
+                                          if (posPaymentMethod === 'Credit / Debt') setPosPaymentMethod('Cash')
+                                        }}
+                                        className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
+                                          posSaleMode === 'PAID'
+                                            ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                                            : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                                        }`}
+                                      >
+                                        ✓ Pay Now (Paid)
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setPosSaleMode('DEBT')
+                                          setPosDebtUpfrontPaid('0')
+                                        }}
+                                        className={`py-2 px-2.5 rounded-xl text-[11px] font-extrabold border transition-all cursor-pointer ${
+                                          posSaleMode === 'DEBT'
+                                            ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                                            : 'bg-white text-amber-800 border-amber-200 hover:bg-amber-50'
+                                        }`}
+                                      >
+                                        📋 Take on Credit (Dayn)
+                                      </button>
+                                    </div>
+                                  </div>
+                                )}
+
+                                {customerType === 'REGISTERED' && posSaleMode === 'DEBT' ? (
+                                  <div className="p-3 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2.5">
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-amber-900">
+                                      <span>Upfront Paid Today ($)</span>
+                                      <input
+                                        type="number"
+                                        inputMode="decimal"
+                                        min="0"
+                                        max={posCartTotal}
+                                        step="0.5"
+                                        value={posDebtUpfrontPaid}
+                                        onKeyDown={blockNonDecimalKeyDown}
+                                        onChange={(e) => setPosDebtUpfrontPaid(sanitizeDecimalInput(e.target.value, posCartTotal))}
+                                        className="w-24 px-2 py-1 rounded-lg bg-white border border-amber-300 text-right font-mono font-extrabold text-slate-900 text-xs"
+                                      />
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] font-bold text-amber-900">
+                                      <span>Due Date (Taariikhda Bixinta)</span>
+                                      <input
+                                        type="date"
+                                        min={todayStr}
+                                        value={posDebtDueDate}
+                                        onChange={(e) => setPosDebtDueDate(e.target.value)}
+                                        className="px-2 py-1 rounded-lg bg-white border border-amber-300 font-mono font-bold text-slate-900 text-[11px]"
+                                      />
+                                    </div>
+                                    <div className="flex items-center justify-between pt-2 border-t border-amber-200 text-xs font-black text-rose-700">
+                                      <span>Recorded as Debt (Dayn):</span>
+                                      <span className="font-mono text-sm">
+                                        ${Math.max(0, posCartTotal - (Number(posDebtUpfrontPaid) || 0)).toFixed(2)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  /* Payment Method Selector */
+                                  <div>
+                                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
+                                      PAYMENT METHOD
+                                    </label>
+                                    <select
+                                      value={posPaymentMethod}
+                                      onChange={(e) => setPosPaymentMethod(e.target.value as any)}
+                                      className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 font-bold text-slate-900 text-xs focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
+                                    >
+                                      <option value="Cash">Cash</option>
+                                      <option value="EVC Plus">EVC Plus / Mobile Money</option>
+                                      <option value="Credit Card">Credit / Debit Card</option>
+                                      <option value="Bank Transfer">Bank Transfer</option>
+                                    </select>
+                                  </div>
+                                )}
 
                                 <button
                                   type="submit"
                                   disabled={posProcessing}
-                                  className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-md shadow-emerald-600/25 transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50 hover:scale-[1.02] active:scale-[0.98]"
+                                  className={`w-full py-3 rounded-xl text-white font-black text-xs shadow-md transition-all cursor-pointer flex items-center justify-center gap-1.5 disabled:opacity-50 hover:scale-[1.02] active:scale-[0.98] ${
+                                    customerType === 'REGISTERED' && posSaleMode === 'DEBT'
+                                      ? 'bg-amber-600 hover:bg-amber-700 shadow-amber-600/25'
+                                      : 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-600/25'
+                                  }`}
                                 >
-                                  <span>✓</span>
-                                  <span>{posProcessing ? 'Processing Sale & Stock Deduction...' : `Complete Sale ($${posCartTotal.toFixed(2)})`}</span>
+                                  <span>{customerType === 'REGISTERED' && posSaleMode === 'DEBT' ? '📋' : '✓'}</span>
+                                  <span>
+                                    {posProcessing
+                                      ? 'Processing Sale & Stock Deduction...'
+                                      : customerType === 'REGISTERED' && posSaleMode === 'DEBT'
+                                        ? `Record Credit / Debt Sale ($${Math.max(0, posCartTotal - (Number(posDebtUpfrontPaid) || 0)).toFixed(2)} Dayn)`
+                                        : `Complete Sale ($${posCartTotal.toFixed(2)})`}
+                                  </span>
                                 </button>
                               </form>
                             ) : (
@@ -5709,7 +5923,7 @@ export default function PharmacyDashboardPage() {
                                       {c.phone || 'No phone'}
                                     </td>
                                     <td className="py-3 px-4 text-slate-600 hidden md:table-cell">
-                                      {c.address || 'Mogadishu, Somalia'}
+                                      {c.address || 'Abudwak, Somalia'}
                                     </td>
                                     <td className="py-3 px-4 text-right">
                                       <button
@@ -6378,7 +6592,7 @@ export default function PharmacyDashboardPage() {
                         {/* Filters placed directly below heading */}
                         <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
                           {[
-                            { id: 'all', label: 'All', count: prescriptions.length },
+                            { id: 'all', label: 'All', count: billablePrescriptions.length },
                             {
                               id: 'unpaid',
                               label: 'Pending Payment',
@@ -6387,7 +6601,7 @@ export default function PharmacyDashboardPage() {
                             {
                               id: 'paid',
                               label: 'Paid & Dispensed',
-                              count: prescriptions.filter(p => {
+                              count: billablePrescriptions.filter(p => {
                                 const pPaid = Number(p.paid_amount || 0)
                                 const pTotal = Number(p.total_amount || 0)
                                 const pRem = Number(p.remaining_balance !== undefined ? p.remaining_balance : Math.max(0, pTotal - pPaid))
@@ -6431,7 +6645,7 @@ export default function PharmacyDashboardPage() {
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 font-medium">
-                            {prescriptions
+                            {billablePrescriptions
                               .filter(p => {
                                 const pPaid = Number(p.paid_amount || 0)
                                 const pItemsSum = (p.items && p.items.length > 0)
@@ -6481,9 +6695,10 @@ export default function PharmacyDashboardPage() {
                                 const remainingUnits = Number(rx.remaining_quantity !== undefined ? rx.remaining_quantity : Math.max(0, prescribedUnits - dispensedUnits))
 
                                 const isCompleted = remainingBal <= 0 && remainingUnits <= 0 && prescribedUnits > 0
-                                const isPaidInFullAwaiting = remainingBal <= 0 && remainingUnits > 0
-                                const isPartiallyPaid = !isCompleted && !isPaidInFullAwaiting && paidAmt > 0 && remainingBal > 0
-                                const isPendingPayment = !isCompleted && !isPaidInFullAwaiting && !isPartiallyPaid
+                                const isExternalRx = (rx.payment_status || '').toUpperCase().includes('EXTERNAL') || (rx.dispense_status || '').toUpperCase() === 'EXTERNAL_PHARMACY' || (rx.status || '').toUpperCase().includes('EXTERNAL')
+                                const isPaidInFullAwaiting = !isExternalRx && remainingBal <= 0 && remainingUnits > 0
+                                const isPartiallyPaid = !isExternalRx && !isCompleted && !isPaidInFullAwaiting && paidAmt > 0 && remainingBal > 0
+                                const isPendingPayment = !isExternalRx && !isCompleted && !isPaidInFullAwaiting && !isPartiallyPaid
 
                                 return (
                                   <tr key={rx.id} className="hover:bg-slate-50">
@@ -6502,7 +6717,12 @@ export default function PharmacyDashboardPage() {
                                       </button>
                                     </td>
                                     <td className="py-3 px-4 hidden md:table-cell">
-                                      {isCompleted ? (
+                                      {isExternalRx ? (
+                                        <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
+                                          <Printer className="w-3.5 h-3.5" />
+                                          <span>External Pharmacy ($0)</span>
+                                        </span>
+                                      ) : isCompleted ? (
                                         <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                                           <span>✓</span>
                                           <span>Completed</span>
@@ -6525,8 +6745,21 @@ export default function PharmacyDashboardPage() {
                                       )}
                                     </td>
                                     <td className="py-3 px-4 text-right">
-                                      <div className="flex items-center justify-end gap-2">
-                                        {isCompleted ? (
+                                      <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                        <button
+                                          type="button"
+                                          onClick={() => handlePrintFullTakeHomePacket(rx, isExternalRx)}
+                                          className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-[11px] shadow-xs cursor-pointer inline-flex items-center gap-1 transition-colors"
+                                          title="Print complete take-home packet: Doctor Prescription + Lab Results + Radiology Report"
+                                        >
+                                          <Printer className="w-3.5 h-3.5" />
+                                          <span>Print Rx+Lab+Rad</span>
+                                        </button>
+                                        {isExternalRx ? (
+                                          <span className="text-indigo-700 font-extrabold text-[11px] px-2 py-1 rounded-lg bg-indigo-50 border border-indigo-200">
+                                            Buy Outside ($0)
+                                          </span>
+                                        ) : isCompleted ? (
                                           <span className="text-emerald-700 font-bold text-xs flex items-center gap-1">
                                             <span>✓</span>
                                             <span>Fully Dispensed</span>
@@ -6541,15 +6774,27 @@ export default function PharmacyDashboardPage() {
                                             <span>Dispense Remaining</span>
                                           </button>
                                         ) : (
-                                          <button
-                                            type="button"
-                                            onClick={() => openPrescriptionPaymentModal(rx)}
-                                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs cursor-pointer flex items-center gap-1 transition-colors"
-                                            title="Collect payment and dispense prescribed medication"
-                                          >
-                                            <CreditCard className="w-4 h-4" />
-                                            <span>Collect & Dispense</span>
-                                          </button>
+                                          <>
+                                            <button
+                                              type="button"
+                                              onClick={() => openPrescriptionPaymentModal(rx)}
+                                              className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow-xs cursor-pointer flex items-center gap-1 transition-colors"
+                                              title="Collect payment and dispense prescribed medication"
+                                            >
+                                              <CreditCard className="w-4 h-4" />
+                                              <span>Collect &amp; Dispense</span>
+                                            </button>
+                                            <button
+                                              type="button"
+                                              disabled={trackingProcessing}
+                                              onClick={() => handleReferExternalAndPrint(rx)}
+                                              className="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[11px] shadow-xs cursor-pointer inline-flex items-center gap-1 transition-colors disabled:opacity-50"
+                                              title="Allow patient to buy medication outside without paying hospital pharmacy & print Rx + Lab + Radiology"
+                                            >
+                                              <ShoppingBag className="w-3.5 h-3.5" />
+                                              <span>Buy Outside ($0)</span>
+                                            </button>
+                                          </>
                                         )}
                                       </div>
                                     </td>
@@ -6728,7 +6973,11 @@ export default function PharmacyDashboardPage() {
                                   })()}
                                 </td>
                                 <td className="py-3.5 px-4 hidden md:table-cell">
-                                  {((rx.payment_status || '').toUpperCase() === 'PAID' || rx.reception_stamped || rx.reception_verified) ? (
+                                  {((rx.payment_status || '').toUpperCase().includes('EXTERNAL') || (rx.dispense_status || '').toUpperCase() === 'EXTERNAL_PHARMACY') ? (
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
+                                      External Pharmacy ($0)
+                                    </span>
+                                  ) : ((rx.payment_status || '').toUpperCase() === 'PAID') ? (
                                     <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                                       ✓ Paid
                                     </span>
@@ -6739,19 +6988,46 @@ export default function PharmacyDashboardPage() {
                                   )}
                                 </td>
                                 <td className="py-2 sm:py-3 px-2.5 sm:px-4 text-right whitespace-nowrap">
-                                  {isRxCompleted(rx) ? (
-                                    <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
-                                      ✓ Completed
-                                    </span>
-                                  ) : isRxReady(rx) ? (
-                                    <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-sky-50 text-[#0091EA] border border-sky-200 inline-flex items-center gap-1">
-                                      Ready to Dispense
-                                    </span>
-                                  ) : (
-                                    <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
-                                      Awaiting Payment
-                                    </span>
-                                  )}
+                                  <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                                    <button
+                                      type="button"
+                                      onClick={() => handlePrintFullTakeHomePacket(rx)}
+                                      className="px-2 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-extrabold text-[10px] shadow-2xs cursor-pointer inline-flex items-center gap-1"
+                                      title="Print Patient Take-Home Packet (Prescription + Lab + Radiology)"
+                                    >
+                                      <Printer className="w-3 h-3" />
+                                      <span>Print Rx+Lab+Rad</span>
+                                    </button>
+                                    {!isRxCompleted(rx) && !((rx.payment_status || '').toUpperCase() === 'PAID') && !((rx.dispense_status || '').toUpperCase() === 'EXTERNAL_PHARMACY') && (
+                                      <button
+                                        type="button"
+                                        disabled={trackingProcessing}
+                                        onClick={() => handleReferExternalAndPrint(rx)}
+                                        className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] shadow-2xs cursor-pointer inline-flex items-center gap-1 disabled:opacity-50"
+                                        title="Let patient buy medication outside without paying hospital pharmacy"
+                                      >
+                                        <ShoppingBag className="w-3 h-3" />
+                                        <span>Buy Outside</span>
+                                      </button>
+                                    )}
+                                    {((rx.dispense_status || '').toUpperCase() === 'EXTERNAL_PHARMACY' || (rx.payment_status || '').toUpperCase().includes('EXTERNAL')) ? (
+                                      <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
+                                        External Rx
+                                      </span>
+                                    ) : isRxCompleted(rx) ? (
+                                      <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
+                                        ✓ Completed
+                                      </span>
+                                    ) : isRxReady(rx) ? (
+                                      <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-sky-50 text-[#0091EA] border border-sky-200 inline-flex items-center gap-1">
+                                        Ready to Dispense
+                                      </span>
+                                    ) : (
+                                      <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
+                                        Awaiting Payment
+                                      </span>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             ))
@@ -7125,21 +7401,21 @@ export default function PharmacyDashboardPage() {
                   onDeleteAllReadAlerts={handleDeleteAllReadAlerts}
                   onUpdatePharmacyRequest={async (reqId, status) => {
                     try {
-                      const res = await fetch(`/api/pharmacy/requests/${reqId}`, {
-                        method: 'PATCH',
+                      const res = await fetch('/api/v1/pharmacy/requests', {
+                        method: 'PUT',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ status })
+                        body: JSON.stringify({ requestId: reqId, status })
                       })
                       if (res.ok) {
-                        showToast(`✓ Doctor request marked as ${status}`)
-                      } else {
                         setPharmacyRequests(prev => prev.map(r => String(r.id) === String(reqId) ? { ...r, status } : r))
-                        showToast(`✓ Doctor request ${status}`)
+                        showToast(`✓ Doctor request marked as ${status}`)
+                        await loadAllPharmacyData()
+                      } else {
+                        const errData = await res.json().catch(() => ({}))
+                        showToast(`⚠️ ${errData.detail || `Failed to update doctor request (${res.status})`}`)
                       }
-                      await loadAllPharmacyData()
-                    } catch (e) {
-                      setPharmacyRequests(prev => prev.map(r => String(r.id) === String(reqId) ? { ...r, status } : r))
-                      showToast(`✓ Request status updated to ${status}`)
+                    } catch (e: any) {
+                      showToast(`⚠️ ${e?.message || 'Failed to update doctor request'}`)
                     }
                   }}
                   onAction={(actionType, payload) => {
@@ -7963,42 +8239,58 @@ export default function PharmacyDashboardPage() {
                     </span>
                   </div>
 
-                  {/* Out-of-Stock External Pharmacy Referral Banner */}
+                  {/* Complete Take-Home Print (Rx + Lab + Radiology) & External Pharmacy Option */}
                   {(() => {
-                    const outOfStockItems = rxItems.filter((it: any) => {
+                    const pendingExternalEligibleItems = rxItems.filter((it: any) => {
                       const dispSt = (it.dispense_status || '').toUpperCase()
-                      if (dispSt === 'DISPENSED' || dispSt === 'EXTERNAL_PHARMACY') return false
+                      return dispSt !== 'DISPENSED' && dispSt !== 'EXTERNAL_PHARMACY'
+                    })
+                    const outOfStockItems = pendingExternalEligibleItems.filter((it: any) => {
                       const mName = (it.medicine_name || it.medicine || it.name || '').trim()
                       const m = findMatchingInventoryMedicine(mName, medicines, { strength: it.strength, dosage_form: it.dosage_form })
                       const avail = m ? Number(m.quantity) : (it.available_stock !== undefined ? Number(it.available_stock) : 0)
                       return avail < (Number(it.quantity) || 1)
                     })
-                    if (outOfStockItems.length === 0) return null
+                    const isAllExternal = (selectedTrackingRx.dispense_status || '').toUpperCase() === 'EXTERNAL_PHARMACY' || (selectedTrackingRx.payment_status || '').toUpperCase().includes('EXTERNAL')
                     return (
-                      <div className="p-3.5 rounded-2xl bg-amber-50 border-2 border-amber-300 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                      <div className="p-3.5 rounded-2xl bg-indigo-50/90 border border-indigo-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
                         <div className="flex items-start gap-2.5">
-                          <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                          <Printer className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
                           <div>
-                            <div className="font-black text-amber-950">
-                              {outOfStockItems.length} Prescribed Medicine{outOfStockItems.length === 1 ? '' : 's'} Not Available in Hospital Pharmacy
+                            <div className="font-black text-indigo-950">
+                              Patient Take-Home Documents (Prescription + Lab + Radiology)
                             </div>
-                            <p className="text-[11px] text-amber-800 font-medium">
-                              Refer unavailable item(s) to an external pharmacy ($0 hospital charge) and print the official Doctor&apos;s Prescription paper for the patient.
+                            <p className="text-[11px] text-indigo-800 font-medium">
+                              {outOfStockItems.length > 0
+                                ? `${outOfStockItems.length} item(s) out of stock — patient can buy outside ($0 hospital fee) with their full printed Rx + Lab + Radiology reports.`
+                                : 'Print the patient’s complete Prescription + Lab + Radiology packet, or authorize buying outside ($0 hospital pharmacy fee) without paying here.'}
                             </p>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          disabled={trackingProcessing}
-                          onClick={() => handleReferExternalAndPrint(
-                            selectedTrackingRx,
-                            outOfStockItems.map((it: any) => Number(it.id)).filter((n: number) => !isNaN(n))
+                        <div className="flex items-center gap-2 flex-wrap shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handlePrintFullTakeHomePacket(selectedTrackingRx, isAllExternal)}
+                            className="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-black text-[11px] shadow-xs transition-all inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>Print Rx + Lab + Rad</span>
+                          </button>
+                          {!isAllExternal && pendingExternalEligibleItems.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={trackingProcessing}
+                              onClick={() => handleReferExternalAndPrint(
+                                selectedTrackingRx,
+                                pendingExternalEligibleItems.map((it: any) => Number(it.id)).filter((n: number) => !isNaN(n))
+                              )}
+                              className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-[11px] shadow-xs transition-all inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5" />
+                              <span>Buy Outside ($0) &amp; Print All</span>
+                            </button>
                           )}
-                          className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-black text-[11px] shadow-xs transition-all inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-50"
-                        >
-                          <Printer className="w-3.5 h-3.5" />
-                          <span>Buy Outside &amp; Print Doctor&apos;s Rx</span>
-                        </button>
+                        </div>
                       </div>
                     )
                   })()}
@@ -11406,7 +11698,7 @@ export default function PharmacyDashboardPage() {
         const currentDispensingPct = totalPrescribedQty > 0 ? Math.min(100, Math.round((totalAlreadyDispensed / totalPrescribedQty) * 100)) : 0
         const enteredPayAmt = Number(rxPaymentInputAmount) || 0
 
-        const isAlreadyPaid = rxPaymentRemainingBalance <= 0 || (selectedPrescriptionForPayment.payment_status || '').toUpperCase() === 'PAID' || selectedPrescriptionForPayment.reception_verified || selectedPrescriptionForPayment.reception_stamped
+        const isAlreadyPaid = rxPaymentRemainingBalance <= 0.005
 
         // Remaining balance after today's payment
         const newBalanceAfter = isAlreadyPaid ? 0 : Math.max(0, Number((rxPaymentRemainingBalance - enteredPayAmt).toFixed(2)))
@@ -11849,7 +12141,7 @@ export default function PharmacyDashboardPage() {
                   </button>
                   <button
                     type="submit"
-                    disabled={rxPaymentProcessing || totalDispenseQty <= 0}
+                    disabled={rxPaymentProcessing || (totalDispenseQty <= 0 && (isAlreadyPaid || enteredPayAmt <= 0))}
                     className="flex-1 max-w-md py-3 px-6 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black shadow-lg shadow-emerald-600/30 hover:shadow-emerald-600/40 cursor-pointer disabled:opacity-50 transition-all flex items-center justify-center gap-2 active:scale-98 text-xs sm:text-sm"
                   >
                     <Check className="w-4 h-4 text-white" />
@@ -11857,8 +12149,10 @@ export default function PharmacyDashboardPage() {
                       {rxPaymentProcessing 
                         ? 'Processing Dispensation...' 
                         : isAlreadyPaid
-                          ? `Approve & Dispense ${totalDispenseQty} ${primaryDosageForm} (Pre-paid)`
-                          : `Approve Payment & Dispense ${totalDispenseQty} ${primaryDosageForm} ($${enteredPayAmt.toFixed(2)})`}
+                          ? `Approve & Dispense ${totalDispenseQty} ${primaryDosageForm} (Paid in Full)`
+                          : totalDispenseQty > 0
+                            ? `Approve Payment & Dispense ${totalDispenseQty} ${primaryDosageForm} ($${enteredPayAmt.toFixed(2)})`
+                            : `Collect Remaining Balance ($${enteredPayAmt.toFixed(2)})`}
                     </span>
                   </button>
                 </div>
@@ -14199,274 +14493,14 @@ export default function PharmacyDashboardPage() {
         />
       )}
 
-      {/* ================= MODAL: PHARMACIST PROFILE & SETTINGS ================= */}
-      {showProfileModal && (
-        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
-          <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden border border-slate-100 flex flex-col max-h-[90vh]">
-            
-            {/* Modal Header */}
-            <div className="p-6 border-b border-slate-100 bg-slate-50/50 flex items-center justify-between">
-              <div className="flex items-center gap-3.5">
-                <div className="w-12 h-12 rounded-2xl bg-[#0091EA] text-white flex items-center justify-center text-xl font-black shadow-md shadow-[#0091EA]/25 overflow-hidden">
-                  {profileForm.avatar_url ? (
-                    <img src={profileForm.avatar_url} alt="Profile" className="w-full h-full object-cover" />
-                  ) : (
-                    profileForm.full_name ? profileForm.full_name.slice(0, 2).toUpperCase() : 'RX'
-                  )}
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-base font-black text-slate-900">
-                      {profileForm.full_name || 'Staff Pharmacist'}
-                    </h3>
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-sky-100 text-[#0091EA] uppercase">
-                      {user?.role || 'PHARMACIST'}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 font-medium">
-                    {profileForm.department || 'Hospital Central Pharmacy'} • ID: #{user?.id || 'RX-01'}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowProfileModal(false)
-                  setProfileSuccessMsg('')
-                }}
-                className="w-8 h-8 rounded-full bg-white hover:bg-slate-100 text-slate-500 border border-slate-200 flex items-center justify-center text-xs font-bold cursor-pointer transition-all"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Tab Navigation */}
-            <div className="px-6 border-b border-slate-100 bg-white flex items-center gap-6 text-xs font-bold text-slate-500">
-              <button
-                type="button"
-                onClick={() => setProfileTab('info')}
-                className={`py-3.5 border-b-2 flex items-center gap-2 transition-all cursor-pointer ${
-                  profileTab === 'info'
-                    ? 'border-[#0091EA] text-[#0091EA] font-black'
-                    : 'border-transparent hover:text-slate-800'
-                }`}
-              >
-                <UserRound className="w-4 h-4" />
-                <span>Personal Info & Profile</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setProfileTab('security')}
-                className={`py-3.5 border-b-2 flex items-center gap-2 transition-all cursor-pointer ${
-                  profileTab === 'security'
-                    ? 'border-[#0091EA] text-[#0091EA] font-black'
-                    : 'border-transparent hover:text-slate-800'
-                }`}
-              >
-                <Lock className="w-4 h-4" />
-                <span>Security & Password</span>
-              </button>
-            </div>
-
-            {/* Profile Success Banner */}
-            {profileSuccessMsg && (
-              <div className="m-6 mb-0 p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-2 animate-fade-in">
-                <span className="text-base">✓</span>
-                <span>{profileSuccessMsg}</span>
-              </div>
-            )}
-
-            {/* Modal Body / Form */}
-            <form onSubmit={handleProfileSubmit} className="p-6 space-y-4 text-xs overflow-y-auto flex-1">
-              
-              {/* TAB 1: PERSONAL INFO */}
-              {profileTab === 'info' && (
-                <div className="space-y-4">
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                      Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={profileForm.full_name}
-                      onKeyDown={blockNumberKeyDown}
-                      onChange={(e) => setProfileForm({ ...profileForm, full_name: sanitizeNameInput(e.target.value) })}
-                      placeholder="e.g. Dr. Amina Farah, PharmD"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                        Email Address *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={profileForm.email}
-                        onChange={(e) => setProfileForm({ ...profileForm, email: e.target.value })}
-                        placeholder="e.g. pharmacist@somaliamericanhospital.so"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                        Phone Number
-                      </label>
-                      <input
-                        type="tel"
-                        inputMode="tel"
-                        value={profileForm.phone}
-                        onKeyDown={blockLetterKeyDown}
-                        onChange={(e) => setProfileForm({ ...profileForm, phone: sanitizePhoneInput(e.target.value) })}
-                        placeholder="e.g. +252 61 555 1234"
-                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                      Department / Practice Unit
-                    </label>
-                    <input
-                      type="text"
-                      value={profileForm.department}
-                      onKeyDown={blockNumberKeyDown}
-                      onChange={(e) => setProfileForm({ ...profileForm, department: sanitizeNameInput(e.target.value) })}
-                      placeholder="e.g. Inpatient & Clinical Pharmacy"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                      Avatar Photo URL (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={profileForm.avatar_url}
-                      onChange={(e) => setProfileForm({ ...profileForm, avatar_url: e.target.value })}
-                      placeholder="https://images.unsplash.com/... or direct image link"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
-                    />
-                  </div>
-
-                  {/* Quick Preset Avatars */}
-                  <div>
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
-                      Or Choose Quick Preset Avatar:
-                    </span>
-                    <div className="flex items-center gap-2">
-                      {[
-                        { label: 'Male Pharmacist', url: 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?w=150&auto=format&fit=crop&q=80' },
-                        { label: 'Female Pharmacist', url: 'https://images.unsplash.com/photo-1594824813596-f38b25be9154?w=150&auto=format&fit=crop&q=80' },
-                        { label: 'Clinical Specialist', url: 'https://images.unsplash.com/photo-1537368910025-700350fe46c7?w=150&auto=format&fit=crop&q=80' }
-                      ].map((preset, i) => (
-                        <button
-                          key={i}
-                          type="button"
-                          onClick={() => setProfileForm({ ...profileForm, avatar_url: preset.url })}
-                          className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-sky-50 text-slate-700 text-[11px] font-bold border border-slate-200 cursor-pointer transition-all"
-                        >
-                          {preset.label}
-                        </button>
-                      ))}
-                      {profileForm.avatar_url && (
-                        <button
-                          type="button"
-                          onClick={() => setProfileForm({ ...profileForm, avatar_url: '' })}
-                          className="px-2 py-1 rounded-lg text-rose-600 hover:bg-rose-50 text-[10px] font-bold"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 2: SECURITY & PASSWORD */}
-              {profileTab === 'security' && (
-                <div className="space-y-4">
-                  <div className="p-3.5 bg-amber-50 rounded-2xl border border-amber-200 text-amber-900 text-xs">
-                    <p className="font-bold flex items-center gap-1.5">
-                      <Shield className="w-4 h-4" />
-                      <span>Password & Account Security</span>
-                    </p>
-                    <p className="text-[11px] text-amber-800 mt-0.5">
-                      Ensure your password contains at least 6 characters for enhanced pharmacy management protection.
-                    </p>
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                      New Password *
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={securityForm.new_password}
-                      onChange={(e) => setSecurityForm({ ...securityForm, new_password: e.target.value })}
-                      placeholder="Minimum 6 characters"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-1">
-                      Confirm New Password *
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      value={securityForm.confirm_password}
-                      onChange={(e) => setSecurityForm({ ...securityForm, confirm_password: e.target.value })}
-                      placeholder="Re-type new password"
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#0091EA]"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Footer Buttons */}
-              <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-3">
-                <button
-                  type="button"
-                  onClick={handleLogoutClick}
-                  className="px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-xs flex items-center gap-1.5 cursor-pointer transition-all border border-rose-200"
-                >
-                  <DoorOpen className="w-4 h-4" />
-                  <span>Log Out</span>
-                </button>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowProfileModal(false)
-                      setProfileSuccessMsg('')
-                    }}
-                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold cursor-pointer transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={profileSaving}
-                    className="px-5 py-2.5 rounded-xl bg-[#0091EA] hover:bg-[#0080FF] text-white font-extrabold shadow-md shadow-[#0091EA]/25 cursor-pointer transition-all disabled:opacity-50"
-                  >
-                    {profileSaving ? 'Saving...' : profileTab === 'info' ? 'Save Profile' : 'Update Password'}
-                  </button>
-                </div>
-              </div>
-
-            </form>
-          </div>
-        </div>
-      )}
+      {/* ================= UNIFIED EDIT PROFILE & PASSWORD MODAL ================= */}
+      <UserProfileSettingsModal
+        isOpen={showProfileModal}
+        onClose={() => setShowProfileModal(false)}
+        initialTab={profileModalTab}
+        userRoleHint="PHARMACIST"
+        portalName="Hospital Central Pharmacy Portal"
+      />
 
       {/* ================= MODAL: PAYMENT DETAILS (READ-ONLY) ================= */}
       {selectedLedgerPayment && (() => {

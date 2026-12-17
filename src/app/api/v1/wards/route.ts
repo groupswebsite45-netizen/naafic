@@ -57,7 +57,9 @@ export async function GET(req: Request) {
     const admissionByBed = new Map<string, any>()
     for (const adm of activeAdmissions) {
       if (adm.bed_no) {
-        admissionByBed.set(adm.bed_no, adm)
+        const wKey = (adm.ward || '').trim().toLowerCase()
+        const bKey = adm.bed_no.trim().toLowerCase()
+        admissionByBed.set(`${wKey}::${bKey}`, adm)
       }
     }
 
@@ -192,7 +194,7 @@ export async function GET(req: Request) {
       const parentRoom = wEntry.rooms.get(roomNo)
       const bedDailyRate = b.daily_rate != null ? Number(b.daily_rate) : (parentRoom?.dailyRate ?? 25.0)
 
-      const activeAdm = admissionByBed.get(b.bed_no)
+      const activeAdm = admissionByBed.get(`${wardName.trim().toLowerCase()}::${b.bed_no.trim().toLowerCase()}`)
       const occPid = b.patient_id || activeAdm?.patient_id || null
       const occDoc = b.doctor_name || activeAdm?.attending_doctor || null
       let hideOccupantDetails = false
@@ -414,14 +416,12 @@ export async function PATCH(req: Request) {
       return NextResponse.json({ detail: 'Ward ID or name is required for update' }, { status: 400 })
     }
 
-    const existingWard = await prisma.ward.findFirst({
-      where: {
-        OR: [
-          { id: id ? Number(id) : undefined },
-          { ward_name: ward_name ? ward_name.trim() : undefined }
-        ]
-      }
-    })
+    const wardOr: any[] = []
+    if (id && !isNaN(Number(id))) wardOr.push({ id: Number(id) })
+    if (ward_name && String(ward_name).trim()) wardOr.push({ ward_name: String(ward_name).trim() })
+    const existingWard = wardOr.length > 0
+      ? await prisma.ward.findFirst({ where: { OR: wardOr } })
+      : null
 
     if (!existingWard) {
       return NextResponse.json({ detail: 'Ward not found' }, { status: 404 })
@@ -466,14 +466,12 @@ export async function DELETE(req: Request) {
       return NextResponse.json({ detail: 'Ward ID or name is required for deletion' }, { status: 400 })
     }
 
-    const ward = await prisma.ward.findFirst({
-      where: {
-        OR: [
-          { id: id ? Number(id) : undefined },
-          { ward_name: wardName ? wardName.trim() : undefined }
-        ]
-      }
-    })
+    const delWardOr: any[] = []
+    if (id && !isNaN(Number(id))) delWardOr.push({ id: Number(id) })
+    if (wardName && wardName.trim()) delWardOr.push({ ward_name: wardName.trim() })
+    const ward = delWardOr.length > 0
+      ? await prisma.ward.findFirst({ where: { OR: delWardOr } })
+      : null
 
     const targetWardName = ward?.ward_name || wardName?.trim()
 

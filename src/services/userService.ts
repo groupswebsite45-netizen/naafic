@@ -60,6 +60,16 @@ export const userService = {
     return response.data
   },
 
+  // Unified Self-Service Profile Update (ONLY profile photo + password with mandatory old password)
+  async updateMyProfile(data: {
+    avatar_url?: string | null
+    current_password?: string
+    new_password?: string
+  }) {
+    const response = await api.put('/auth/profile', data)
+    return response.data
+  },
+
   // Delete user
   async deleteUser(id: number | string) {
     const response = await api.delete(`/users/${id}`)

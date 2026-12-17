@@ -85,7 +85,7 @@ export default function RoleDashboardPage() {
             H
           </div>
           <div>
-            <h1 className="text-base font-bold text-white tracking-tight">SOMALI AMERICAN HMS</h1>
+            <h1 className="text-base font-bold text-white tracking-tight">NAAFIC SPECIALIST HOSPITAL HMS</h1>
             <p className="text-xs text-slate-400 font-medium">Hospital Department Portals</p>
           </div>
         </div>
@@ -204,7 +204,7 @@ export default function RoleDashboardPage() {
 
       {/* Footer */}
       <footer className="w-full py-4 text-center text-xs text-slate-500 border-t border-slate-900 bg-slate-950">
-        SOMALI AMERICAN Integrated Hospital Management System &copy; 2026 &bull; All 5 Core Departments Active
+        NAAFIC Specialist Hospital Integrated HMS &copy; 2026 &bull; All 5 Core Departments Active
       </footer>
     </div>
   )

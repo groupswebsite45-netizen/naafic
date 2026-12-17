@@ -410,6 +410,25 @@ export async function POST(request: NextRequest) {
         }
       })
 
+      await prisma.financeTransaction.create({
+        data: {
+          transaction_no: `TXN-DEBT-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`,
+          patient_id: String(customerId),
+          patient_name: customerName,
+          type: 'PAYMENT_RECEIVED',
+          action_performed: `Pharmacy Debt Repayment ($${paymentAmount.toFixed(2)})`,
+          reference_no: txId,
+          debit: paymentAmount,
+          credit: 0,
+          net_amount: paymentAmount,
+          payment_method: paymentMethod,
+          staff_name: recordedBy,
+          staff_role: 'PHARMACIST',
+          department: 'Pharmacy',
+          notes: `Debt Repayment - ${paymentMethod} (Ref: ${referenceNo})`
+        }
+      }).catch(() => {})
+
       return NextResponse.json({
         success: true,
         message: `✓ Payment of $${paymentAmount.toFixed(2)} processed successfully.`,
@@ -536,6 +555,25 @@ export async function POST(request: NextRequest) {
           })
         }
       })
+
+      await prisma.financeTransaction.create({
+        data: {
+          transaction_no: `TXN-DEBT-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 89)}`,
+          patient_id: existing.patient_id || null,
+          patient_name: existing.patient_name || 'Customer',
+          type: 'PAYMENT_RECEIVED',
+          action_performed: `Pharmacy Debt Repayment ($${installmentAmount.toFixed(2)})`,
+          reference_no: txId,
+          debit: installmentAmount,
+          credit: 0,
+          net_amount: installmentAmount,
+          payment_method: paymentMethod,
+          staff_name: recordedBy,
+          staff_role: 'PHARMACIST',
+          department: 'Pharmacy',
+          notes: `Debt Repayment - Invoice #${existing.invoice_no} (Ref: ${referenceNo})`
+        }
+      }).catch(() => {})
 
       return NextResponse.json({
         success: true,

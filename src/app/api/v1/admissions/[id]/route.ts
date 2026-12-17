@@ -97,18 +97,19 @@ export async function PATCH(
         updateData.final_diagnosis = final_diagnosis || existing.diagnosis || 'Pneumonia / Resolved'
         updateData.discharged_by = discharged_by || 'Attending Physician'
 
-        // AUTOMATICALLY RELEASE ALL ASSOCIATED WARD BEDS
+        // AUTOMATICALLY RELEASE ALL ASSOCIATED WARD BEDS (scoped strictly to this patient/admission/ward!)
         const orConditions: any[] = [
           { admission_id: existing.admission_id }
         ]
         if (existing.patient_id) {
           orConditions.push({ patient_id: existing.patient_id })
         }
-        if (existing.bed_no) {
-          orConditions.push({ bed_no: existing.bed_no })
+        const targetWard = existing.ward || undefined
+        if (existing.bed_no && targetWard) {
+          orConditions.push({ bed_no: existing.bed_no, ward_name: targetWard })
         }
-        if (bed_no) {
-          orConditions.push({ bed_no: bed_no })
+        if (bed_no && targetWard) {
+          orConditions.push({ bed_no: bed_no, ward_name: targetWard })
         }
 
         await tx.wardBed.updateMany({

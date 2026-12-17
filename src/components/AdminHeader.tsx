@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth-context'
 import { useAdminSidebar } from '@/lib/adminSidebarContext'
 import HospitalNotificationCenter from '@/components/HospitalNotificationCenter'
 import UserAvatar from '@/components/UserAvatar'
+import UserProfileSettingsModal from '@/components/UserProfileSettingsModal'
 import {
   Search,
   ChevronDown,
@@ -17,7 +18,9 @@ import {
   Calendar,
   Menu,
   PanelLeftOpen,
-  PanelLeftClose
+  PanelLeftClose,
+  User,
+  KeyRound
 } from 'lucide-react'
 
 interface AdminHeaderProps {
@@ -44,6 +47,8 @@ export default function AdminHeader({
   const [dateString, setDateString] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [showProfileMenu, setShowProfileMenu] = useState(false)
+  const [showProfileModal, setShowProfileModal] = useState(false)
+  const [profileModalTab, setProfileModalTab] = useState<'profile' | 'password'>('profile')
   const profileMenuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -94,6 +99,7 @@ export default function AdminHeader({
     : 'SUPER ADMIN'
 
   return (
+    <>
     <header
       style={{
         background: 'linear-gradient(90deg, rgba(6, 27, 58, 0.94) 0%, rgba(10, 36, 77, 0.92) 55%, rgba(6, 27, 58, 0.95) 100%)',
@@ -260,7 +266,7 @@ export default function AdminHeader({
                   {adminName}
                 </div>
                 <div suppressHydrationWarning className="text-[11px] text-white/70 truncate mt-0.5 font-normal">
-                  {user?.email || 'admin@somaliamericanhospital.so'}
+                  {user?.email || 'admin@naafichospital.so'}
                 </div>
                 <div className="inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-full bg-[#F50078] text-white text-[9.5px] font-black uppercase tracking-wider shadow-xs">
                   <span className="w-1.5 h-1.5 rounded-full bg-white" />
@@ -269,6 +275,34 @@ export default function AdminHeader({
               </div>
 
               <div className="space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileModalTab('profile')
+                    setShowProfileMenu(false)
+                    setShowProfileModal(true)
+                  }}
+                  className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
+                >
+                  <User className="w-4 h-4 text-[#061B3A] group-hover:text-[#F50078] shrink-0 transition-colors" />
+                  <span>Edit Profile</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileModalTab('password')
+                    setShowProfileMenu(false)
+                    setShowProfileModal(true)
+                  }}
+                  className="w-full px-3 py-2 text-left rounded-xl hover:bg-[#FFF0F7] font-bold text-[#061B3A] flex items-center gap-2.5 cursor-pointer transition-colors group"
+                >
+                  <KeyRound className="w-4 h-4 text-[#F50078] shrink-0" />
+                  <span>Change Password</span>
+                </button>
+
+                <div className="border-t border-[#061B3A]/10 my-1" />
+
                 <button
                   type="button"
                   onClick={() => {
@@ -325,5 +359,14 @@ export default function AdminHeader({
         </div>
       </div>
     </header>
+
+    <UserProfileSettingsModal
+      isOpen={showProfileModal}
+      onClose={() => setShowProfileModal(false)}
+      initialTab={profileModalTab}
+      userRoleHint="ADMIN"
+      portalName="Administration Portal"
+    />
+    </>
   )
 }

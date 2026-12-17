@@ -250,6 +250,7 @@ export default function AdminPaymentMonitoringPage() {
     debtorsCount: 0
   })
   const [wardAdmissions, setWardAdmissions] = useState<any[]>([])
+  const [pharmacyPrescriptions, setPharmacyPrescriptions] = useState<any[]>([])
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
 
   // Reconciled Financials from Live Database
@@ -278,13 +279,16 @@ export default function AdminPaymentMonitoringPage() {
       setLoading(true)
     }
     try {
-      const [data, statsRes, labRes, radRes, debtsRes, admissionsRes] = await Promise.all([
+      const tok = typeof window !== 'undefined' ? getTabToken() : null
+      const authHeaders: Record<string, string> = tok ? { Authorization: `Bearer ${tok}` } : {}
+      const [data, statsRes, labRes, radRes, debtsRes, admissionsRes, rxRes] = await Promise.all([
         receptionService.getPayments(),
-        fetch('/api/v1/admin/dashboard-stats').then(r => r.json()).catch(() => null),
+        fetch('/api/v1/admin/dashboard-stats', { headers: authHeaders }).then(r => r.json()).catch(() => null),
         receptionService.getLabRequests().catch(() => []),
         radiologyService.getScanRequests().catch(() => []),
-        fetch('/api/v1/pharmacy/debts').then(r => r.json()).catch(() => null),
-        fetch('/api/v1/admissions').then(r => r.json()).catch(() => [])
+        fetch('/api/v1/pharmacy/debts', { headers: authHeaders }).then(r => r.json()).catch(() => null),
+        fetch('/api/v1/admissions', { headers: authHeaders }).then(r => r.json()).catch(() => []),
+        fetch('/api/v1/prescriptions', { headers: authHeaders }).then(r => r.json()).catch(() => [])
       ])
 
       // Synthesize Master Ledger Unpaid/Pending Diagnostic Orders (Lab & Radiology)
@@ -304,7 +308,7 @@ export default function AdminPaymentMonitoringPage() {
               invoice_no: l.invoice_no || (l.request_id ? `INV-${l.request_id}` : `INV-LAB-${String(l.id).padStart(4, '0')}`),
               service_type: 'Laboratory',
               services_summary: l.test_names || 'Laboratory Diagnostic Investigation',
-              amount: Number(l.total_fee || 50),
+              amount: Number(l.total_fee || 0),
               payment_method: 'Awaiting Settlement',
               status: 'Unpaid',
               created_at: l.created_at || new Date().toISOString(),
@@ -329,7 +333,7 @@ export default function AdminPaymentMonitoringPage() {
               service_type: 'Radiology',
               invoice_no: r.invoice_no || (r.request_id ? `INV-${r.request_id}` : `INV-RAD-${String(r.id).padStart(4, '0')}`),
               services_summary: r.scan_type || 'Radiology Imaging Scan',
-              amount: Number(r.total_fee || 105),
+              amount: Number(r.total_fee || 0),
               payment_method: 'Awaiting Settlement',
               status: 'Unpaid',
               created_at: r.created_at || new Date().toISOString(),
@@ -370,6 +374,9 @@ export default function AdminPaymentMonitoringPage() {
 
       if (Array.isArray(admissionsRes)) {
         setWardAdmissions(admissionsRes)
+      }
+      if (Array.isArray(rxRes)) {
+        setPharmacyPrescriptions(rxRes)
       }
 
       setLastUpdated(new Date())
@@ -519,36 +526,48 @@ function matchesPaymentMethod(paymentMethod: string | null | undefined, filter: 
     return receptionPaidList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
   }, [receptionPaidList])
 
-  // 2. PHARMACY REVENUE
+  // 2. PHARMACY REVENUE (Prescriptions, OTC/POS Sales, Debt Repayments — includes Partial cash installments, excludes credit headers)
   const pharmacyPaidList = useMemo(() => {
-    return payments.filter(p => 
-      !isExpenseRecord(p) &&
-      (p.status === 'Paid' || p.status === 'Completed') &&
-      (p.department === 'Pharmacy' || p.service_type === 'PRESCRIPTION_BILLING' || p.invoice_no?.startsWith('INV-RX-')) &&
-      Number(p.amount) > 0
-    )
+    return payments.filter(p => {
+      if (isExpenseRecord(p) || (p as any).is_void) return false
+      const st = String(p.status || '').toLowerCase()
+      const svc = String(p.service_type || '').toUpperCase()
+      if (svc === 'PHARMACY_DEBT') return false
+      const isPharm = p.department === 'Pharmacy' || svc === 'PRESCRIPTION_BILLING' || svc === 'POS_SALE' || svc === 'OTC_SALE' || svc === 'DEBT_REPAYMENT' || p.invoice_no?.startsWith('INV-RX-') || p.invoice_no?.startsWith('INV-POS-')
+      if (!isPharm) return false
+      return ['paid', 'completed', 'partial', 'partially paid'].includes(st) && Number(p.amount) > 0
+    })
   }, [payments])
 
   const pharmacyRevenueTotal = useMemo(() => {
-    return pharmacyPaidList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    return Number(pharmacyPaidList.reduce((sum, p) => sum + (Number(p.amount) || 0), 0).toFixed(2))
   }, [pharmacyPaidList])
 
-  // 3. PHARMACY DEBT
-  const pharmacyPendingPayments = useMemo(() => {
-    return payments.filter(p => 
-      (p.department === 'Pharmacy' || p.service_type === 'PRESCRIPTION_BILLING' || p.invoice_no?.startsWith('INV-RX-')) &&
-      (p.status === 'Pending' || p.status === 'Partial' || p.status === 'Unpaid' || p.payment_method === 'Debt' || p.payment_method === 'Credit / Debt')
-    )
-  }, [payments])
+  // 3. PHARMACY DEBT (Real Customer Credit Debts + Real Unpaid/Partially-Paid Prescription Balances, excluding External Pharmacy)
+  const unpaidPrescriptionBalances = useMemo(() => {
+    return pharmacyPrescriptions
+      .map(rx => {
+        const ps = String(rx.payment_status || '').toUpperCase()
+        const ds = String(rx.dispense_status || '').toUpperCase()
+        const st = String(rx.status || '').toUpperCase()
+        if (st === 'CANCELLED' || ps.includes('EXTERNAL') || ds === 'EXTERNAL_PHARMACY' || st.includes('EXTERNAL')) {
+          return 0
+        }
+        const tot = Number(rx.total_amount || 0)
+        const pd = Number(rx.paid_amount || 0)
+        return ps === 'PAID' && pd >= tot - 0.01 ? 0 : Math.max(0, Number((tot - pd).toFixed(2)))
+      })
+      .filter(rem => rem > 0.005)
+  }, [pharmacyPrescriptions])
 
   const pharmacyDebtTotal = useMemo(() => {
-    const fromLedger = pharmacyPendingPayments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-    return Math.max(fromLedger, pharmacyDebtInfo.totalOutstanding)
-  }, [pharmacyPendingPayments, pharmacyDebtInfo.totalOutstanding])
+    const unpaidRxSum = unpaidPrescriptionBalances.reduce((s, v) => s + v, 0)
+    return Number((Number(pharmacyDebtInfo.totalOutstanding || 0) + unpaidRxSum).toFixed(2))
+  }, [unpaidPrescriptionBalances, pharmacyDebtInfo.totalOutstanding])
 
   const pharmacyDebtorsCount = useMemo(() => {
-    return Math.max(pharmacyPendingPayments.length, pharmacyDebtInfo.debtorsCount)
-  }, [pharmacyPendingPayments.length, pharmacyDebtInfo.debtorsCount])
+    return Number(pharmacyDebtInfo.debtorsCount || 0) + unpaidPrescriptionBalances.length
+  }, [unpaidPrescriptionBalances.length, pharmacyDebtInfo.debtorsCount])
 
   // 4. RECEPTION WARD DEBT
   const receptionUnpaidInvoices = useMemo(() => {

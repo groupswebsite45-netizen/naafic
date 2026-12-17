@@ -4,6 +4,11 @@ export interface PublicDoctor {
   department: string
   avatarUrl: string
   status: string
+  isAvailableForBooking?: boolean
+  unavailableNote?: string
+  availableSlots?: string[]
+  workingDays?: string[]
+  hoursSummary?: string
 }
 
 export interface PublicLabTest {
