@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { useAuth } from '@/lib/auth-context'
+import { getTabToken } from '@/lib/tabAuthStorage'
 import UserAvatar from '@/components/UserAvatar'
 import PortalPrivacyGuard from '@/components/PortalPrivacyGuard'
 import AdminViewOnlyBanner from '@/components/AdminViewOnlyBanner'
@@ -34,7 +35,6 @@ import {
   ShieldCheck,
   AlertTriangle,
   LogOut,
-  Menu,
   X,
   Search,
   PanelLeftClose,
@@ -50,6 +50,10 @@ import {
   ChevronDown,
   KeyRound,
   CheckCircle2,
+  Menu,
+  BookOpen,
+  BarChart3,
+  Activity,
 } from 'lucide-react'
 import {
   AdminMagneticButton,
@@ -64,7 +68,7 @@ const normalizeNurseTab = (raw: string | null | undefined): string => {
   if (clean === 'patients' || clean === 'patient') return 'patients'
   if (clean === 'vitals' || clean === 'vital') return 'vitals'
   if (clean === 'tasks' || clean === 'task') return 'tasks'
-  if (clean === 'medications' || clean === 'medication' || clean === 'mar') return 'medications'
+  if (clean === 'medications' || clean === 'medication' || clean === 'mar') return 'mar'
   if (clean === 'shifts' || clean === 'shift') return 'shifts'
   if (clean === 'iv' || clean === 'infusions') return 'iv'
   if (clean === 'notes' || clean === 'note') return 'notes'
@@ -280,6 +284,23 @@ export default function NurseDashboardPage() {
     return () => clearInterval(timer)
   }, [])
 
+  // Authenticated fetch wrapper using per-tab token (ensures multi-tab session isolation)
+  const nurseFetch = useCallback((url: string, init?: RequestInit) => {
+    const tok = typeof window !== 'undefined' ? getTabToken() : null
+    const headers = new Headers(init?.headers || {})
+    if (tok && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${tok}`)
+    }
+    return fetch(url, { ...init, headers })
+  }, [])
+
+  // Debounced search query (prevents 17-request storm per keystroke)
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  useEffect(() => {
+    const tid = setTimeout(() => setDebouncedSearch(searchQuery), 300)
+    return () => clearTimeout(tid)
+  }, [searchQuery])
+
   // Fetch Core Dashboard & Patient Data
   const fetchData = useCallback(async () => {
     try {
@@ -287,7 +308,7 @@ export default function NurseDashboardPage() {
       const nurseId = user?.id || 1
 
       // 1. Dashboard summary
-      const resDash = await fetch(`/api/v1/nurse/dashboard?ward=${selectedWard}&nurse_id=${nurseId}`)
+      const resDash = await nurseFetch(`/api/v1/nurse/dashboard?ward=${selectedWard}&nurse_id=${nurseId}`)
       if (resDash.ok) {
         const dashData = await resDash.json()
         setDashboardStats(dashData.stats || {})
@@ -296,28 +317,28 @@ export default function NurseDashboardPage() {
       }
 
       // 2. Ward Patients
-      const resPatients = await fetch(`/api/v1/nurse/patients?ward=${selectedWard}&search=${searchQuery}`)
+      const resPatients = await nurseFetch(`/api/v1/nurse/patients?ward=${selectedWard}&search=${encodeURIComponent(debouncedSearch)}`)
       if (resPatients.ok) {
         const pList = await resPatients.json()
         setPatients(pList)
       }
 
       // 3. Tasks
-      const resTasks = await fetch(`/api/v1/nurse/tasks?ward=${selectedWard}`)
+      const resTasks = await nurseFetch(`/api/v1/nurse/tasks?ward=${selectedWard}`)
       if (resTasks.ok) {
         const tList = await resTasks.json()
         setTasks(tList)
       }
 
       // 4. Vitals
-      const resVitals = await fetch('/api/v1/nurse/vitals?limit=30')
+      const resVitals = await nurseFetch('/api/v1/nurse/vitals?limit=30')
       if (resVitals.ok) {
         const vList = await resVitals.json()
         setVitalsList(vList)
       }
 
       // 5. MAR Records
-      const resMar = await fetch('/api/v1/nurse/mar')
+      const resMar = await nurseFetch('/api/v1/nurse/mar')
       if (resMar.ok) {
         const marData = await resMar.json()
         setMarRecords(marData.marRecords || [])
@@ -325,14 +346,14 @@ export default function NurseDashboardPage() {
       }
 
       // 6. IV Records
-      const resIv = await fetch('/api/v1/nurse/iv')
+      const resIv = await nurseFetch('/api/v1/nurse/iv')
       if (resIv.ok) {
         const ivData = await resIv.json()
         setIvList(ivData)
       }
 
       // 7. Fluid Balances
-      const resFluid = await fetch('/api/v1/nurse/fluid-balance')
+      const resFluid = await nurseFetch('/api/v1/nurse/fluid-balance')
       if (resFluid.ok) {
         const fluidData = await resFluid.json()
         setFluidBalances(fluidData.records || [])
@@ -340,23 +361,23 @@ export default function NurseDashboardPage() {
       }
 
       // 8. Handovers
-      const resHandover = await fetch(`/api/v1/nurse/handover?ward=${selectedWard}`)
+      const resHandover = await nurseFetch(`/api/v1/nurse/handover?ward=${selectedWard}`)
       if (resHandover.ok) {
         const hData = await resHandover.json()
         setHandovers(hData)
       }
 
-      // 9. Notes, Assessments, Maternity, Shifts & Reports
+      // 9. Notes, Assessments, Maternity, Shifts (scoped strictly to this nurse!) & Reports
       const [resNotes, resAssess, resWounds, resEdu, resDischarges, resIncidents, resReports, resShifts, resMaternity] = await Promise.all([
-        fetch('/api/v1/nurse/notes'),
-        fetch('/api/v1/nurse/assessments'),
-        fetch('/api/v1/nurse/wound-care'),
-        fetch('/api/v1/nurse/education'),
-        fetch('/api/v1/nurse/discharge'),
-        fetch('/api/v1/nurse/incidents'),
-        fetch(`/api/v1/nurse/reports?ward=${selectedWard}`),
-        fetch('/api/v1/nurse/shifts'),
-        fetch('/api/v1/nurse/maternity')
+        nurseFetch('/api/v1/nurse/notes'),
+        nurseFetch('/api/v1/nurse/assessments'),
+        nurseFetch('/api/v1/nurse/wound-care'),
+        nurseFetch('/api/v1/nurse/education'),
+        nurseFetch('/api/v1/nurse/discharge'),
+        nurseFetch('/api/v1/nurse/incidents'),
+        nurseFetch(`/api/v1/nurse/reports?ward=${selectedWard}`),
+        nurseFetch(`/api/v1/nurse/shifts?nurse_id=${nurseId}`),
+        nurseFetch('/api/v1/nurse/maternity')
       ])
 
       if (resNotes.ok) setNursingNotes(await resNotes.json())
@@ -368,7 +389,7 @@ export default function NurseDashboardPage() {
       if (resReports.ok) setReportSummary(await resReports.json())
       if (resShifts.ok) {
         const sData = await resShifts.json()
-        if (sData.activeShift) setActiveShift(sData.activeShift)
+        setActiveShift(sData.activeShift || null)
         setShiftHistory(sData.history || [])
       }
       if (resMaternity.ok) {
@@ -384,7 +405,7 @@ export default function NurseDashboardPage() {
     } finally {
       setLoading(false)
     }
-  }, [selectedWard, searchQuery, user?.id])
+  }, [selectedWard, debouncedSearch, user?.id, nurseFetch])
 
   useEffect(() => {
     fetchData()
@@ -394,7 +415,7 @@ export default function NurseDashboardPage() {
   const openPatientDossier = async (patientId: string) => {
     try {
       setPatientDossierLoading(true)
-      const res = await fetch(`/api/v1/nurse/patients/${patientId}`)
+      const res = await nurseFetch(`/api/v1/nurse/patients/${patientId}`)
       if (res.ok) {
         const dossier = await res.json()
         setSelectedPatientDossier(dossier)
@@ -413,7 +434,7 @@ export default function NurseDashboardPage() {
   const handleTaskStatusToggle = async (taskId: number, currentStatus: string) => {
     try {
       const nextStatus = currentStatus === 'PENDING' ? 'IN_PROGRESS' : currentStatus === 'IN_PROGRESS' ? 'COMPLETED' : 'PENDING'
-      const res = await fetch('/api/v1/nurse/tasks', {
+      const res = await nurseFetch('/api/v1/nurse/tasks', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -434,7 +455,7 @@ export default function NurseDashboardPage() {
   // Handle Handover Acknowledgment
   const handleAcknowledgeHandover = async (handoverId: number) => {
     try {
-      const res = await fetch('/api/v1/nurse/handover', {
+      const res = await nurseFetch('/api/v1/nurse/handover', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -681,7 +702,9 @@ export default function NurseDashboardPage() {
               {
                 group: 'Clinical Interventions',
                 items: [
-                  { id: 'iv', label: 'IV Infusions & Balance', Icon: Droplets, badge: undefined as string | undefined },
+                  { id: 'iv', label: 'IV Infusions', Icon: Droplets, badge: undefined as string | undefined },
+                  { id: 'io', label: 'Fluid Balance (I&O)', Icon: Activity, badge: undefined as string | undefined },
+                  { id: 'wound', label: 'Wound Care', Icon: Sparkles, badge: undefined as string | undefined },
                 ],
               },
               {
@@ -690,12 +713,17 @@ export default function NurseDashboardPage() {
                   { id: 'notes', label: 'Nursing Progress Notes', Icon: FileText, badge: undefined as string | undefined },
                   { id: 'tasks', label: 'Care Tasks Checklist', Icon: CheckSquare, badge: undefined as string | undefined },
                   { id: 'assessments', label: 'Systematic Assessment', Icon: ClipboardList, badge: undefined as string | undefined },
+                  { id: 'education', label: 'Patient Education', Icon: BookOpen, badge: undefined as string | undefined },
+                  { id: 'discharge', label: 'Discharge Plan', Icon: CheckCircle2, badge: undefined as string | undefined },
                 ],
               },
               {
                 group: 'Shift & Oversight',
                 items: [
                   { id: 'handover', label: 'Shift Handover (SBAR)', Icon: ArrowLeftRight, badge: undefined as string | undefined },
+                  { id: 'incidents', label: 'Incident Reports', Icon: AlertTriangle, badge: undefined as string | undefined },
+                  { id: 'reports', label: 'Nursing Reports', Icon: BarChart3, badge: undefined as string | undefined },
+                  { id: 'messages', label: 'Intercom Messages', Icon: MessageSquare, badge: unreadMessagesCount > 0 ? String(unreadMessagesCount) : undefined },
                   { id: 'supervisor', label: 'Supervisor / Matron Hub', Icon: ShieldCheck, badge: undefined as string | undefined },
                 ],
               },
@@ -819,9 +847,10 @@ export default function NurseDashboardPage() {
           >
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
               <button
-                onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                className="lg:hidden p-2 rounded-xl bg-white/10 hover:bg-[#F50078] text-white border border-white/15 transition-colors cursor-pointer shrink-0 active:scale-95"
-                aria-label="Toggle navigation menu"
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open Nursing Menu"
+                className="lg:hidden p-2 rounded-xl bg-white/10 hover:bg-[#F50078] text-white border border-white/15 shrink-0 cursor-pointer"
               >
                 <Menu className="w-5 h-5" />
               </button>
@@ -2527,7 +2556,7 @@ export default function NurseDashboardPage() {
                         <div className="mt-4 pt-3 border-t border-cyan-200 flex justify-end gap-2">
                           <button
                             onClick={async () => {
-                              await fetch('/api/v1/nurse/iv', {
+                              await nurseFetch('/api/v1/nurse/iv', {
                                 method: 'POST',
                                 headers: { 'Content-Type': 'application/json' },
                                 body: JSON.stringify({
@@ -3763,16 +3792,16 @@ export default function NurseDashboardPage() {
                               </div>
                               <div className="bg-white p-2.5 rounded-xl border border-slate-200">
                                 <span className="text-[10px] uppercase font-bold text-slate-400 block">Baby Feeding</span>
-                                <span className="font-bold text-slate-900">{pn.baby_feeding_method}</span>
+                                <span className="font-bold text-slate-900">{pn.newborn_feeding || pn.baby_feeding_method || 'Exclusive Breastfeeding'}</span>
                               </div>
                               <div className="bg-white p-2.5 rounded-xl border border-slate-200">
-                                <span className="text-[10px] uppercase font-bold text-slate-400 block">Baby Temp</span>
-                                <span className="font-bold text-slate-900">{pn.baby_temperature}°F</span>
+                                <span className="text-[10px] uppercase font-bold text-slate-400 block">Mother Temp</span>
+                                <span className="font-bold text-slate-900">{pn.temperature ? `${pn.temperature}${Number(pn.temperature) <= 45 ? '°C' : '°F'}` : (pn.baby_temperature ? `${pn.baby_temperature}°F` : 'N/A')}</span>
                               </div>
                             </div>
 
                             <div className="flex items-center justify-between text-[11px] text-slate-500 pt-1">
-                              <span>By Nurse: <strong className="text-slate-800">{pn.nurse_name}</strong></span>
+                              <span>By Nurse: <strong className="text-slate-800">{pn.examined_by || pn.nurse_name || 'Staff Nurse'}</strong></span>
                               <span>{new Date(pn.created_at || Date.now()).toLocaleString()}</span>
                             </div>
                           </div>
@@ -4865,9 +4894,12 @@ export default function NurseDashboardPage() {
                 }
 
                 const bpVal = bpRes.value
+                const selectedPid = String(fd.get('patient_id') || modalTargetPatient?.patient_id || patients[0]?.patient_id || '')
+                const matchedPat = patients.find((p: any) => String(p.patient_id) === selectedPid) || modalTargetPatient || patients[0]
 
                 const payload = {
-                  patient_id: modalTargetPatient?.patient_id || patients[0]?.patient_id,
+                  patient_id: selectedPid,
+                  admission_id: matchedPat?.admission_id || null,
                   recorded_by: user?.full_name || user?.name || 'Staff Nurse',
                   bp: bpVal,
                   temperature: fd.get('temperature'),
@@ -4879,7 +4911,7 @@ export default function NurseDashboardPage() {
                   consciousness: fd.get('consciousness'),
                   notes: fd.get('notes')
                 }
-                const res = await fetch('/api/v1/nurse/vitals', {
+                const res = await nurseFetch('/api/v1/nurse/vitals', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -4895,6 +4927,22 @@ export default function NurseDashboardPage() {
               }}
               className="space-y-3.5 text-xs"
             >
+              {/* Patient Selector (works cleanly whether opened from header or patient row) */}
+              <div>
+                <label className="font-bold text-slate-700">Select Inpatient *</label>
+                <select
+                  name="patient_id"
+                  defaultValue={modalTargetPatient?.patient_id || patients[0]?.patient_id || ''}
+                  required
+                  className="w-full bg-slate-50 border p-2 rounded-xl mt-1 font-bold text-slate-900 focus:bg-white"
+                >
+                  {patients.map((p: any) => (
+                    <option key={p.patient_id} value={p.patient_id}>
+                      {p.patient_name} (ID: {p.patient_id} • {p.ward_name || 'Ward'} / Bed {p.bed_no || '—'})
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-bold text-slate-700">BP (Systolic/Diastolic) *</label>
@@ -4910,18 +4958,18 @@ export default function NurseDashboardPage() {
                   <span className="text-[10px] text-slate-400">Format: 120/80 mmHg</span>
                 </div>
                 <div>
-                  <label className="font-bold text-slate-700">Temperature (°F) *</label>
+                  <label className="font-bold text-slate-700">Temperature (°C or °F) *</label>
                   <input
                     name="temperature"
                     type="number"
                     step="0.1"
-                    min="85.0"
-                    max="112.0"
-                    placeholder="98.6"
+                    min="30.0"
+                    max="115.0"
+                    placeholder="37.0 °C or 98.6 °F"
                     required
                     className="w-full bg-slate-50 border p-2 rounded-xl mt-1 font-bold text-slate-900 focus:bg-white"
                   />
-                  <span className="text-[10px] text-slate-400">Valid: 85.0 - 112.0 °F</span>
+                  <span className="text-[10px] text-slate-400">Valid: 30–45 °C or 85–115 °F</span>
                 </div>
                 <div>
                   <label className="font-bold text-slate-700">Pulse Rate (BPM) *</label>
@@ -5045,10 +5093,21 @@ export default function NurseDashboardPage() {
                 e.preventDefault()
                 const fd = new FormData(e.target)
                 const status = fd.get('status') as string
-                const reason = fd.get('reason_not_given') as string
+                const reason = String(fd.get('reason_not_given') || fd.get('notes') || '').trim()
 
-                if (status !== 'GIVEN' && !reason?.trim()) {
+                if (status !== 'GIVEN' && !reason) {
                   showToast('Please enter a clinical reason when medication is NOT GIVEN or REFUSED.', 'error')
+                  return
+                }
+
+                const medName = String(fd.get('medicine_name') || '').trim()
+                const dosageVal = String(fd.get('dosage') || '').trim()
+                if (!medName || medName === 'Medication') {
+                  showToast('Please enter a valid medication name.', 'error')
+                  return
+                }
+                if (!dosageVal) {
+                  showToast('Please enter a valid dosage.', 'error')
                   return
                 }
 
@@ -5060,18 +5119,18 @@ export default function NurseDashboardPage() {
                 const payload = {
                   patient_id: fd.get('patient_id'),
                   prescription_id: selectedPrescriptionForMar?.id ? String(selectedPrescriptionForMar.id) : null,
-                  medicine_name: fd.get('medicine_name'),
-                  dosage: fd.get('dosage'),
+                  medicine_name: medName,
+                  dosage: dosageVal,
                   route: fd.get('route') || 'Oral',
                   frequency: selectedPrescriptionForMar?.frequency || 'Every 8 Hours',
                   scheduled_time: fd.get('scheduled_time') || '08:00 AM',
                   status: status,
-                  reason_not_given: reason || '',
+                  reason_not_given: status !== 'GIVEN' ? reason : '',
                   nurse_name: user?.full_name || user?.name || 'Staff Nurse',
                   notes: finalNotes
                 }
 
-                const res = await fetch('/api/v1/nurse/mar', {
+                const res = await nurseFetch('/api/v1/nurse/mar', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -5143,10 +5202,61 @@ export default function NurseDashboardPage() {
                       </div>
                     )}
 
-                    <input type="hidden" name="patient_id" value={targetPat?.patient_id || ''} />
-                    <input type="hidden" name="medicine_name" value={selectedPrescriptionForMar?.medication || 'Medication'} />
-                    <input type="hidden" name="dosage" value={selectedPrescriptionForMar?.dosage || '1 Dose'} />
-                    <input type="hidden" name="route" value={selectedPrescriptionForMar?.route || modalFormRoute} />
+                    {selectedPrescriptionForMar ? (
+                      <>
+                        <input type="hidden" name="patient_id" value={targetPat?.patient_id || ''} />
+                        <input type="hidden" name="medicine_name" value={selectedPrescriptionForMar.medication || ''} />
+                        <input type="hidden" name="dosage" value={selectedPrescriptionForMar.dosage || '1 Dose'} />
+                        <input type="hidden" name="route" value={selectedPrescriptionForMar.route || modalFormRoute} />
+                      </>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                        <div className="sm:col-span-2">
+                          <label className="font-bold text-slate-700 block mb-1">Select Inpatient *</label>
+                          <select
+                            name="patient_id"
+                            defaultValue={targetPat?.patient_id || ''}
+                            required
+                            className="w-full bg-slate-50 border border-slate-200 p-2 rounded-xl font-bold text-slate-900"
+                          >
+                            {patients.map((p: any) => (
+                              <option key={p.patient_id} value={p.patient_id}>
+                                {p.patient_name} (ID: {p.patient_id} • Bed {p.bed_no || '—'})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="font-bold text-slate-700 block mb-1">Medication Name *</label>
+                          <input
+                            name="medicine_name"
+                            required
+                            placeholder="e.g. Ceftriaxone 1g"
+                            className="w-full bg-slate-50 border border-slate-200 p-2 rounded-xl font-bold text-slate-900"
+                          />
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className="font-bold text-slate-700 block mb-1">Dosage *</label>
+                            <input
+                              name="dosage"
+                              required
+                              placeholder="e.g. 500mg"
+                              className="w-full bg-slate-50 border border-slate-200 p-2 rounded-xl font-bold text-slate-900"
+                            />
+                          </div>
+                          <div>
+                            <label className="font-bold text-slate-700 block mb-1">Route</label>
+                            <select name="route" defaultValue="Oral" className="w-full bg-slate-50 border border-slate-200 p-2 rounded-xl font-bold text-slate-900">
+                              <option value="Oral">Oral</option>
+                              <option value="IV">IV</option>
+                              <option value="IM">IM</option>
+                              <option value="SC">SC</option>
+                            </select>
+                          </div>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Simple Form Fields */}
                     <div className="grid grid-cols-2 gap-3 pt-1">
@@ -5182,7 +5292,17 @@ export default function NurseDashboardPage() {
                     </div>
 
                     <div>
-                      <label className="font-bold text-slate-700 block mb-1">Clinical Note / Reason (Optional)</label>
+                      <label className="font-bold text-slate-700 block mb-1">Reason if Refused / Not Given (Required when not Given)</label>
+                      <input
+                        name="reason_not_given"
+                        disabled={Boolean(isLocked)}
+                        placeholder="E.g. Patient vomiting, NPO for surgery, patient refused..."
+                        className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl text-slate-800 font-medium focus:bg-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="font-bold text-slate-700 block mb-1">Clinical Note (Optional)</label>
                       <input
                         name="notes"
                         disabled={Boolean(isLocked)}
@@ -5246,16 +5366,24 @@ export default function NurseDashboardPage() {
                   return
                 }
 
+                const selectedAlertPid = String(fd.get('patient_id') || modalTargetPatient?.patient_id || patients[0]?.patient_id || '')
+                const alertPat = patients.find((p: any) => String(p.patient_id) === selectedAlertPid) || modalTargetPatient || patients[0]
+                if (!selectedAlertPid) {
+                  showToast('Please select a patient for this clinical alert.', 'error')
+                  return
+                }
+
                 const payload = {
-                  patient_id: modalTargetPatient?.patient_id || 'P-101',
-                  patient_name: modalTargetPatient?.patient_name || modalTargetPatient?.full_name || 'Inpatient',
-                  ward_name: modalTargetPatient?.ward_name || 'Ward',
-                  bed_no: modalTargetPatient?.bed_no || 'Bed',
+                  patient_id: selectedAlertPid,
+                  patient_name: alertPat?.patient_name || alertPat?.full_name || 'Inpatient',
+                  ward_name: alertPat?.ward_name || 'Ward',
+                  bed_no: alertPat?.bed_no || 'Bed',
+                  doctor_name: alertPat?.attending_doctor || '',
                   urgency: fd.get('urgency') || 'URGENT',
                   message: msgRes.value,
                   nurse_name: user?.full_name || user?.name || 'Staff Nurse'
                 }
-                const res = await fetch('/api/v1/nurse/notify-doctor', {
+                const res = await nurseFetch('/api/v1/nurse/notify-doctor', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -5270,6 +5398,22 @@ export default function NurseDashboardPage() {
               className="space-y-3 text-xs"
             >
               <div>
+                <label className="font-bold text-slate-700">Select Patient *</label>
+                <select
+                  name="patient_id"
+                  defaultValue={modalTargetPatient?.patient_id || patients[0]?.patient_id || ''}
+                  required
+                  className="w-full bg-slate-50 border border-slate-200 p-2.5 rounded-xl mt-1 font-bold text-slate-900"
+                >
+                  {patients.map((p: any) => (
+                    <option key={p.patient_id} value={p.patient_id}>
+                      {p.patient_name} (ID: {p.patient_id} • Bed {p.bed_no || '—'} • Dr: {p.attending_doctor || 'On-Call'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
                 <label className="font-bold text-slate-700">Urgency Level</label>
                 <select name="urgency" className="w-full bg-rose-50 border border-rose-200 p-2.5 rounded-xl mt-1 font-black text-rose-700">
                   <option value="CRITICAL">CRITICAL (Immediate bedside review required)</option>
@@ -5279,10 +5423,10 @@ export default function NurseDashboardPage() {
               </div>
 
               <div>
-                <label className="font-bold text-slate-700">Clinical Alert Details</label>
+                <label className="font-bold text-slate-700">Clinical Alert Details *</label>
                 <textarea
                   name="message"
-                  defaultValue={`Patient desaturating to ${modalTargetPatient?.latest_vitals?.spo2 || '88'}%. Shortness of breath noted. Requesting immediate doctor bedside assessment at Bed ${modalTargetPatient?.bed_no || 'GF-01'}.`}
+                  placeholder="Describe the patient's current clinical symptoms, abnormal vitals, and required doctor action..."
                   required
                   className="w-full bg-slate-50 border p-2.5 rounded-xl mt-1 h-24 text-xs font-medium"
                 />
@@ -5341,7 +5485,7 @@ export default function NurseDashboardPage() {
                     onSubmit={async (e: any) => {
                       e.preventDefault()
                       const fd = new FormData(e.target)
-                      const res = await fetch('/api/v1/nurse/shifts', {
+                      const res = await nurseFetch('/api/v1/nurse/shifts', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({
@@ -5385,7 +5529,7 @@ export default function NurseDashboardPage() {
                   onSubmit={async (e: any) => {
                     e.preventDefault()
                     const fd = new FormData(e.target)
-                    const res = await fetch('/api/v1/nurse/shifts', {
+                    const res = await nurseFetch('/api/v1/nurse/shifts', {
                       method: 'POST',
                       headers: { 'Content-Type': 'application/json' },
                       body: JSON.stringify({
@@ -5483,7 +5627,7 @@ export default function NurseDashboardPage() {
                   due_time: fd.get('due_time'),
                   assigned_nurse_name: user?.full_name || user?.name || 'Staff Nurse'
                 }
-                const res = await fetch('/api/v1/nurse/tasks', {
+                const res = await nurseFetch('/api/v1/nurse/tasks', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -5590,7 +5734,7 @@ export default function NurseDashboardPage() {
                   notes: fd.get('notes')
                 }
 
-                const res = await fetch('/api/v1/nurse/iv', {
+                const res = await nurseFetch('/api/v1/nurse/iv', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -5715,7 +5859,7 @@ export default function NurseDashboardPage() {
                   notes: fd.get('notes')
                 }
 
-                const res = await fetch('/api/v1/nurse/fluid-balance', {
+                const res = await nurseFetch('/api/v1/nurse/fluid-balance', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -5838,7 +5982,7 @@ export default function NurseDashboardPage() {
                   nurse_name: user?.full_name || user?.name || 'Staff Nurse'
                 }
 
-                const res = await fetch('/api/v1/nurse/notes', {
+                const res = await nurseFetch('/api/v1/nurse/notes', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -5944,7 +6088,7 @@ export default function NurseDashboardPage() {
                   nurse_name: user?.full_name || user?.name || 'Staff Nurse'
                 }
 
-                const res = await fetch('/api/v1/nurse/assessments', {
+                const res = await nurseFetch('/api/v1/nurse/assessments', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -6089,7 +6233,7 @@ export default function NurseDashboardPage() {
                   pending_tasks_notes: fd.get('pending_tasks_notes')
                 }
 
-                const res = await fetch('/api/v1/nurse/handover', {
+                const res = await nurseFetch('/api/v1/nurse/handover', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -6191,7 +6335,7 @@ export default function NurseDashboardPage() {
                   nurse_name: user?.full_name || user?.name || 'Staff Nurse'
                 }
 
-                const res = await fetch('/api/v1/nurse/incidents', {
+                const res = await nurseFetch('/api/v1/nurse/incidents', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -6274,7 +6418,7 @@ export default function NurseDashboardPage() {
                   notes: fd.get('notes')
                 }
 
-                const res = await fetch('/api/v1/nurse/wound-care', {
+                const res = await nurseFetch('/api/v1/nurse/wound-care', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -6377,7 +6521,7 @@ export default function NurseDashboardPage() {
                   nurse_name: user?.full_name || user?.name || 'Staff Nurse'
                 }
 
-                const res = await fetch('/api/v1/nurse/education', {
+                const res = await nurseFetch('/api/v1/nurse/education', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -6469,7 +6613,7 @@ export default function NurseDashboardPage() {
                   nurse_name: user?.full_name || user?.name || 'Staff Nurse'
                 }
 
-                const res = await fetch('/api/v1/nurse/discharge', {
+                const res = await nurseFetch('/api/v1/nurse/discharge', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -6598,7 +6742,7 @@ export default function NurseDashboardPage() {
                   notes: formData.get('notes') || ''
                 }
 
-                const res = await fetch('/api/v1/nurse/maternity', {
+                const res = await nurseFetch('/api/v1/nurse/maternity', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -7084,7 +7228,7 @@ export default function NurseDashboardPage() {
                   notes: formData.get('notes') || ''
                 }
 
-                const res = await fetch('/api/v1/nurse/maternity', {
+                const res = await nurseFetch('/api/v1/nurse/maternity', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)
@@ -7275,7 +7419,7 @@ export default function NurseDashboardPage() {
                   notes: formData.get('notes') || ''
                 }
 
-                const res = await fetch('/api/v1/nurse/maternity', {
+                const res = await nurseFetch('/api/v1/nurse/maternity', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(payload)

@@ -4,6 +4,7 @@ export const revalidate = 0
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { requireReception, forbidAdminMutation } from '@/lib/auth'
+import { generateNextSequentialPatientId } from '@/lib/patientIdGenerator'
 import { validatePatientName, validateAndNormalizePatientAge, formatPatientAge, validatePhone, validatePatientId, validateNonNumericText, validateBloodPressure, validateVitalSign, validateBodyMetric } from '@/lib/validation'
 import { checkGlobalPhoneUniqueness } from '@/lib/phoneUniqueness'
 import { isAdminRole, getNormalizedRole, getDoctorOwnedPatientIds } from '@/lib/userIsolation'
@@ -382,20 +383,10 @@ export async function POST(req: Request) {
 
     // Execute Patient Creation, Initial Vitals, and Audit Log in a single transaction
     const result = await prisma.$transaction(async (tx) => {
-      // Robust unique Patient ID generation
+      // Clean sequential Patient ID generation (1, 2, 3, ... immune to CUST/timestamp/auto-increment gaps)
       let pId = patient_id || patientId
       if (!pId) {
-        const lastPatient = await tx.patient.findFirst({
-          orderBy: { id: 'desc' },
-          select: { id: true, patient_id: true }
-        })
-        let nextNum = 1
-        if (lastPatient) {
-          const parsedPId = parseInt(String(lastPatient.patient_id || '').replace(/\D/g, ''), 10)
-          const highest = Math.max(lastPatient.id, isNaN(parsedPId) ? 0 : parsedPId)
-          nextNum = highest + 1
-        }
-        pId = String(nextNum)
+        pId = await generateNextSequentialPatientId(tx)
       } else {
         pId = String(pId).trim()
       }

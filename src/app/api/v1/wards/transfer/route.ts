@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const body = await req.json()
     const {
       patient_id,
@@ -118,7 +120,7 @@ export async function POST(req: Request) {
         await tx.admission.updateMany({
           where: {
             patient_id,
-            status: { in: ['ADMITTED', 'UNDER_TREATMENT', 'OBSERVATION'] }
+            status: { in: ['ADMITTED', 'UNDER_TREATMENT', 'OBSERVATION', 'CRITICAL'] }
           },
           data: {
             ward_name: to_ward,

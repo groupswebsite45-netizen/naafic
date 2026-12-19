@@ -3,16 +3,18 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const { searchParams } = new URL(req.url)
     const wardName = searchParams.get('ward')
     const reportType = searchParams.get('type') || 'DAILY_SUMMARY'
     const date = searchParams.get('date')
 
     // Fetch live ward admissions
-    const whereAdm: any = { status: 'ADMITTED' }
+    const whereAdm: any = { status: { in: ['ADMITTED', 'UNDER_TREATMENT', 'OBSERVATION', 'CRITICAL'] } }
     if (wardName && wardName !== 'ALL') whereAdm.ward_name = wardName
 
     const admissions = await prisma.admission.findMany({
@@ -89,6 +91,7 @@ export async function GET(req: Request) {
       incidents
     })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error generating nursing reports:', err)
     return NextResponse.json({ detail: err.message || 'Failed to generate report' }, { status: 500 })
   }

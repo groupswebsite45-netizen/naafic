@@ -116,6 +116,9 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   try {
     const user = await getCurrentUser(req)
+    if (!user) {
+      return NextResponse.json({ detail: 'Authentication required to record vital signs.' }, { status: 401 })
+    }
     const body = await req.json()
     const {
       patient_id,
@@ -313,12 +316,16 @@ export async function POST(req: Request) {
       })
     }
 
-    // Auto-complete matching Vitals Check nursing tasks
+    // Auto-complete matching Vitals Check nursing tasks (only complete Blood Sugar if actually recorded)
     try {
+      const completedTypes = ['Vitals']
+      if (blood_sugar && String(blood_sugar).trim() !== '') {
+        completedTypes.push('Blood Sugar')
+      }
       await prisma.nursingTask.updateMany({
         where: {
           patient_id,
-          task_type: { in: ['Vitals', 'Blood Sugar'] },
+          task_type: { in: completedTypes },
           status: { not: 'COMPLETED' }
         },
         data: {

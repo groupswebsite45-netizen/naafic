@@ -663,4 +663,514 @@ textarea::selection,
   background: #94a3b8;
 }
 
+/* ========================================================================= */
+/* NAAFIC HMS — 20 PRINCIPLES OF UX & ANIMATION (ALL STAFF PORTALS)          */
+/* Applies across Reception, Doctor, Pharmacy, Lab, Admin, Nurse & Radiology */
+/* ========================================================================= */
+body.hms-portal-active {
+  --hms-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --hms-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --hms-ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes hmsPoseEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes hmsCardStagger {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hmsModalSpring {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes hmsBackdropFade {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes hmsArcPop {
+  0% {
+    opacity: 0;
+    transform: translate(12px, 20px) scale(0.75);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-2px, -3px) scale(1.06);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+}
+
+@keyframes hmsShakeError {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(5px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(2px); }
+}
+
+@keyframes hmsSuccessBounce {
+  0% { transform: scale(0.8); }
+  55% { transform: scale(1.1); }
+  100% { transform: scale(1); }
+}
+
+@keyframes hmsSkeletonShimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+/* 1. Pose-to-Pose View Entrance on Route / Tab Switch */
+body.hms-portal-active main.hms-view-enter {
+  animation: hmsPoseEnter 320ms var(--hms-ease-out-expo) both;
+}
+
+/* 2. Follow-Through & Staggered Entrance for KPI Stat Cards + 3D Elevation on Hover */
+body.hms-portal-active main > .grid > div,
+body.hms-portal-active main > div > .grid > div {
+  transition:
+    transform 240ms var(--hms-ease-out-expo),
+    box-shadow 240ms var(--hms-ease-out-expo),
+    border-color 200ms var(--hms-ease-snappy);
+  will-change: transform;
+}
+
+body.hms-portal-active main.hms-view-enter > .grid > div,
+body.hms-portal-active main.hms-view-enter > div > .grid > div {
+  animation: hmsCardStagger 380ms var(--hms-ease-out-expo) both;
+}
+
+body.hms-portal-active main.hms-view-enter .grid > div:nth-child(1) { animation-delay: 25ms; }
+body.hms-portal-active main.hms-view-enter .grid > div:nth-child(2) { animation-delay: 70ms; }
+body.hms-portal-active main.hms-view-enter .grid > div:nth-child(3) { animation-delay: 115ms; }
+body.hms-portal-active main.hms-view-enter .grid > div:nth-child(4) { animation-delay: 160ms; }
+body.hms-portal-active main.hms-view-enter .grid > div:nth-child(5) { animation-delay: 205ms; }
+body.hms-portal-active main.hms-view-enter .grid > div:nth-child(6) { animation-delay: 250ms; }
+
+body.hms-portal-active main > .grid > div[class*="rounded-"]:hover,
+body.hms-portal-active main > div > .grid > div[class*="rounded-"]:hover {
+  transform: translateY(-4px);
+  box-shadow: 0 18px 34px -12px rgba(6, 27, 58, 0.16), 0 6px 14px -6px rgba(245, 0, 120, 0.12);
+}
+
+/* Secondary Action: Icon Pop inside hovered KPI cards */
+body.hms-portal-active main .grid > div[class*="rounded-"] svg {
+  transition: transform 240ms var(--hms-ease-spring);
+}
+body.hms-portal-active main .grid > div[class*="rounded-"]:hover svg {
+  transform: scale(1.12);
+}
+
+/* 3. Squash & Stretch + Anticipation Wind-up + Bigger Hit Areas on Buttons */
+body.hms-portal-active button:not(:disabled),
+body.hms-portal-active [role="button"]:not([aria-disabled="true"]) {
+  transition:
+    transform 190ms var(--hms-ease-spring),
+    box-shadow 200ms var(--hms-ease-out-expo),
+    background-color 180ms var(--hms-ease-snappy),
+    border-color 180ms var(--hms-ease-snappy),
+    color 180ms var(--hms-ease-snappy);
+}
+
+body.hms-portal-active button:not(:disabled):active,
+body.hms-portal-active [role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.96, 0.94) !important;
+}
+
+/* 4. Sidebar Secondary Action & Fitts's Law Comfortable Hit Areas */
+body.hms-portal-active aside button,
+body.hms-portal-active aside a {
+  min-height: 40px;
+  transition:
+    transform 200ms var(--hms-ease-out-expo),
+    background-color 180ms var(--hms-ease-snappy),
+    box-shadow 220ms var(--hms-ease-out-expo),
+    color 180ms var(--hms-ease-snappy);
+}
+
+body.hms-portal-active aside button:hover,
+body.hms-portal-active aside a:hover {
+  transform: translateX(4px);
+}
+
+body.hms-portal-active aside button svg,
+body.hms-portal-active aside a svg {
+  transition: transform 220ms var(--hms-ease-spring);
+}
+
+body.hms-portal-active aside button:hover svg,
+body.hms-portal-active aside a:hover svg {
+  transform: scale(1.14);
+}
+
+/* 5. Staging the Focus: Crisp Modal Backdrop + Spring Entrance */
+body.hms-portal-active .fixed.inset-0.z-50,
+body.hms-portal-active .fixed.inset-0.z-40,
+body.hms-portal-active [role="dialog"] {
+  animation: hmsBackdropFade 180ms var(--hms-ease-snappy) both;
+}
+
+body.hms-portal-active .fixed.inset-0.z-50 > div,
+body.hms-portal-active .fixed.inset-0.z-40 > div,
+body.hms-portal-active [role="dialog"] > div {
+  animation: hmsModalSpring 300ms var(--hms-ease-spring) both;
+}
+
+/* 6. Data Table Row Interactive Feedback (Snappy Timing + Visual Highlight) */
+body.hms-portal-active table tbody tr {
+  transition:
+    background-color 160ms var(--hms-ease-snappy),
+    box-shadow 180ms var(--hms-ease-out-expo),
+    transform 180ms var(--hms-ease-out-expo);
+}
+
+body.hms-portal-active table tbody tr:hover {
+  background-color: rgba(245, 0, 120, 0.035) !important;
+  box-shadow: inset 3px 0 0 0 #F50078;
+}
+
+/* 7. Exaggerated Input Focus Ring (Staging Focus) */
+body.hms-portal-active input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):focus,
+body.hms-portal-active select:focus,
+body.hms-portal-active textarea:focus {
+  border-color: #F50078 !important;
+  box-shadow: 0 0 0 3.5px rgba(245, 0, 120, 0.16) !important;
+}
+
+/* Utility classes for portal components */
+.hms-arc-pop {
+  animation: hmsArcPop 320ms var(--hms-ease-spring) both;
+}
+.hms-shake-error {
+  animation: hmsShakeError 360ms ease-in-out both;
+}
+.hms-success-bounce {
+  animation: hmsSuccessBounce 380ms var(--hms-ease-spring) both;
+}
+.hms-skeleton {
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.06) 25%, rgba(15, 23, 42, 0.12) 50%, rgba(15, 23, 42, 0.06) 75%);
+  background-size: 200% 100%;
+  animation: hmsSkeletonShimmer 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.hms-portal-active *,
+  body.hms-portal-active *::before,
+  body.hms-portal-active *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ========================================================================= */
+/* NAAFIC HMS — 20 ADVANCED UI ENGINEERING & DESIGN CRAFT PRINCIPLES         */
+/* Deeply applied across ALL 7 Portals: Admin, Reception, Doctor, Nurse,     */
+/* Lab, Radiology, and Pharmacy                                              */
+/* ========================================================================= */
+
+/* Native Cross-Document / Shared-Element View Transition Support */
+@view-transition {
+  navigation: auto;
+}
+
+/* 1. OKLCH Perceptually Uniform Color System (with sRGB fallbacks) */
+:root {
+  --hms-brand: #F50078;
+  --hms-brand-soft: rgba(245, 0, 120, 0.14);
+  --hms-navy: #061B3A;
+  --hms-emerald: #059669;
+  --hms-amber: #D97706;
+  --hms-rose: #E11D48;
+  --hms-surface: #F5F7FC;
+  --hms-border: #D9E2EC;
+  --hms-origin-x: 50%;
+  --hms-origin-y: 50%;
+}
+
+@supports (color: oklch(0% 0 0)) {
+  :root {
+    --hms-brand: oklch(0.60 0.25 352);
+    --hms-brand-soft: oklch(0.60 0.25 352 / 0.15);
+    --hms-navy: oklch(0.22 0.06 258);
+    --hms-emerald: oklch(0.60 0.16 162);
+    --hms-amber: oklch(0.72 0.16 70);
+    --hms-rose: oklch(0.58 0.22 18);
+    --hms-surface: oklch(0.975 0.005 255);
+    --hms-border: oklch(0.90 0.012 255);
+  }
+}
+
+/* 2. Kerning, x-height, Leading, Tracking, Widow & Line Length */
+body.hms-portal-active {
+  font-kerning: normal;
+  font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  font-size-adjust: 0.52;
+  touch-action: manipulation;
+}
+
+body.hms-portal-active h1 {
+  letter-spacing: -0.028em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+body.hms-portal-active h2,
+body.hms-portal-active h3 {
+  letter-spacing: -0.018em;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+
+body.hms-portal-active h4 {
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+
+body.hms-portal-active p {
+  line-height: 1.58;
+  text-wrap: pretty;
+}
+
+/* Optimal 45-75ch Line Length for readable descriptions, modal copy & empty states */
+body.hms-portal-active [role="dialog"] p,
+body.hms-portal-active .hms-prose,
+body.hms-portal-active main > div > p {
+  max-width: 65ch;
+}
+
+/* Crisp Tracking on Uppercase Micro-Labels & Table Headers */
+body.hms-portal-active table th,
+body.hms-portal-active .uppercase {
+  letter-spacing: 0.06em;
+}
+
+/* 3. Tabular Numbers (Zero Jitter on Prices, Counters, Dates, Vitals, Timers) */
+body.hms-portal-active table td,
+body.hms-portal-active .tabular-nums,
+body.hms-portal-active .font-mono,
+body.hms-portal-active main .grid > div .text-2xl,
+body.hms-portal-active main .grid > div .text-3xl,
+body.hms-portal-active main .grid > div .text-4xl,
+body.hms-portal-active main .grid > div .font-black,
+body.hms-portal-active time,
+body.hms-portal-active data {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* 4. Optical Centre (Balanced Icon-Button & Badge Geometry) */
+body.hms-portal-active button svg,
+body.hms-portal-active a svg {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+body.hms-portal-active button[aria-label],
+body.hms-portal-active a[aria-label] {
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* Keep only ONE sidebar collapse toggle (in <header>) on portals that had a duplicate in <aside> */
+body.hms-portal-active aside button[aria-label="Collapse Sidebar"],
+body.hms-portal-active aside button[aria-label="Expand Sidebar"] {
+  display: none !important;
+}
+
+/* 5. Zero Layout Shift (CLS = 0) */
+html {
+  scrollbar-gutter: stable;
+}
+
+body.hms-portal-active main {
+  scrollbar-gutter: stable;
+}
+
+body.hms-portal-active table {
+  contain: layout style;
+}
+
+/* 6. Safe Area Insets (Notched Mobile & Tablet Devices) */
+body.hms-portal-active header {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+body.hms-portal-active aside {
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+  padding-left: env(safe-area-inset-left);
+}
+
+body.hms-portal-active main {
+  padding-bottom: max(2rem, calc(1.5rem + env(safe-area-inset-bottom)));
+}
+
+/* 7. Touch Target (WCAG / Apple >= 44px on Touch Devices) */
+@media (pointer: coarse) {
+  body.hms-portal-active button:not(.hms-compact),
+  body.hms-portal-active a[href],
+  body.hms-portal-active select,
+  body.hms-portal-active input:not([type="checkbox"]):not([type="radio"]) {
+    min-height: 44px;
+  }
+}
+
+/* 8. Affordance (Unmistakable Interactive vs Disabled vs Read-Only Cues) */
+body.hms-portal-active button:not(:disabled),
+body.hms-portal-active a[href],
+body.hms-portal-active select:not(:disabled),
+body.hms-portal-active summary {
+  cursor: pointer;
+}
+
+body.hms-portal-active button:disabled,
+body.hms-portal-active input:disabled,
+body.hms-portal-active select:disabled {
+  cursor: not-allowed !important;
+  opacity: 0.56;
+}
+
+body.hms-portal-active input[readonly],
+body.hms-portal-active textarea[readonly] {
+  background-color: var(--hms-surface) !important;
+  border-style: dashed !important;
+  cursor: default;
+}
+
+body.hms-portal-active :focus-visible {
+  outline: 2.5px solid var(--hms-brand);
+  outline-offset: 2px;
+}
+
+/* 9. Origin-Aware Modal Animation (Expands from exact clicked point) */
+@keyframes hmsOriginPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.90) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+body.hms-portal-active .fixed.inset-0.z-50 > div,
+body.hms-portal-active .fixed.inset-0.z-40 > div,
+body.hms-portal-active [role="dialog"] > div {
+  transform-origin: var(--hms-origin-x, 50%) var(--hms-origin-y, 50%);
+  animation: hmsOriginPop 280ms var(--hms-ease-spring) both;
+}
+
+/* 10. Multi-Layer Stagger on Table Rows (1..12) */
+@keyframes hmsRowFade {
+  0% {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+body.hms-portal-active main.hms-view-enter table tbody tr {
+  animation: hmsRowFade 260ms var(--hms-ease-out-expo) both;
+}
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(1) { animation-delay: 15ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(2) { animation-delay: 32ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(3) { animation-delay: 49ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(4) { animation-delay: 66ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(5) { animation-delay: 83ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(6) { animation-delay: 100ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(7) { animation-delay: 117ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(8) { animation-delay: 134ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(9) { animation-delay: 151ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(10) { animation-delay: 168ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(11) { animation-delay: 185ms; }
+body.hms-portal-active main.hms-view-enter table tbody tr:nth-child(12) { animation-delay: 202ms; }
+
+/* 11. Optimistic Update Instant Visual Feedback Pulse */
+@keyframes hmsOptimisticSheen {
+  0% { box-shadow: 0 0 0 0 var(--hms-brand-soft); }
+  50% { box-shadow: 0 0 0 6px var(--hms-brand-soft); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+.hms-optimistic-pulse {
+  animation: hmsOptimisticSheen 420ms var(--hms-ease-out-expo);
+}
+
+/* 12. Shared-Element Sliding Sidebar Indicator Pill (Interruptible Spring) */
+.hms-shared-nav-indicator {
+  position: fixed;
+  width: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(180deg, var(--hms-brand), var(--hms-emerald));
+  box-shadow: 0 0 14px var(--hms-brand-soft);
+  pointer-events: none;
+  z-index: 60;
+  transition:
+    top 260ms cubic-bezier(0.34, 1.35, 0.64, 1),
+    left 260ms cubic-bezier(0.34, 1.35, 0.64, 1),
+    height 260ms cubic-bezier(0.34, 1.35, 0.64, 1),
+    opacity 180ms ease;
+}
+
+/* 13. Progressive Disclosure (<details> smooth reveal) */
+body.hms-portal-active details {
+  border-radius: 14px;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+body.hms-portal-active details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-weight: 700;
+}
+
+body.hms-portal-active details > summary::-webkit-details-marker {
+  display: none;
+}
+
+body.hms-portal-active details[open] > *:not(summary) {
+  animation: hmsRowFade 220ms var(--hms-ease-out-expo) both;
+}
+
+
+
 

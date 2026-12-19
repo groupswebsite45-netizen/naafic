@@ -3,6 +3,7 @@ export const revalidate = 0
 
 import { NextRequest, NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { generateNextSequentialPatientId } from '@/lib/patientIdGenerator'
 import { validatePatientName, validatePhone } from '@/lib/validation'
 import { checkGlobalPhoneUniqueness } from '@/lib/phoneUniqueness'
 
@@ -86,7 +87,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const patientId = `CUST-${Date.now().toString().slice(-6)}-${Math.floor(100 + Math.random() * 900)}`
+    const patientId = await generateNextSequentialPatientId(prisma)
 
     const newCustomer = await prisma.patient.create({
       data: {

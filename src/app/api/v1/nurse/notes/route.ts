@@ -3,24 +3,16 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
-import { getCurrentUser } from '@/lib/auth'
-import { isAdminRole, getNormalizedRole, getStaffNameVariants } from '@/lib/userIsolation'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
-    const user = await getCurrentUser(req)
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const patientId = searchParams.get('patient_id')
 
     const where: any = {}
     if (patientId) where.patient_id = patientId
-    if (user && !isAdminRole(user) && getNormalizedRole(user) === 'NURSE') {
-      const variants = getStaffNameVariants(user)
-      where.OR = [
-        { nurse_id: user.id },
-        ...(variants.length > 0 ? [{ nurse_name: { in: variants } }] : [])
-      ]
-    }
 
     const notes = await prisma.nursingNote.findMany({
       where,
@@ -29,6 +21,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(notes)
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching nursing notes:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch notes' }, { status: 500 })
   }
@@ -36,7 +29,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const user = await getCurrentUser(req)
+    const user = await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       patient_id,

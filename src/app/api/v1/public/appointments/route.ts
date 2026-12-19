@@ -5,6 +5,8 @@ import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import {
   getDoctorAvailability,
+  getHospitalTodayDateStr,
+  getSlotsForDay,
   getWeekdayDisplayName,
   getWeekdayShortFromDate,
   normalizeSlotLabel,
@@ -89,16 +91,20 @@ export async function POST(req: Request) {
     const department = deptRes.value
     const message = msgRes.value
 
-    // Enforce appointment date strictly equals today's current date (Africa/Mogadishu EAT, UTC+3)
-    const todayStr = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Africa/Mogadishu',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date())
-    if (date !== todayStr) {
+    // Allow booking today or any upcoming available day within the next 14 days (Africa/Mogadishu EAT, UTC+3)
+    const todayStr = getHospitalTodayDateStr()
+    const [ty, tm, td] = todayStr.split('-').map(Number)
+    const maxDt = new Date(Date.UTC(ty, tm - 1, td) + 14 * 86400000)
+    const maxDateStr = `${maxDt.getUTCFullYear()}-${String(maxDt.getUTCMonth() + 1).padStart(2, '0')}-${String(maxDt.getUTCDate()).padStart(2, '0')}`
+    if (date < todayStr) {
       return NextResponse.json(
-        { detail: `Appointment date is locked to today (${todayStr}) and cannot be changed.` },
+        { detail: 'Appointment date cannot be in the past. Fadlan dooro maalin maanta ama soo socota.' },
+        { status: 400 }
+      )
+    }
+    if (date > maxDateStr) {
+      return NextResponse.json(
+        { detail: `Please select an available day within the next 14 days (up to ${maxDateStr}).` },
         { status: 400 }
       )
     }
@@ -149,7 +155,8 @@ export async function POST(req: Request) {
       )
     }
     const requestedDay = getWeekdayShortFromDate(date)
-    if (requestedDay && docAvail.working_days.length > 0 && !docAvail.working_days.includes(requestedDay)) {
+    const slotsForThisDay = getSlotsForDay(docAvail, requestedDay)
+    if (!requestedDay || slotsForThisDay.length === 0) {
       const dayDisplay = getWeekdayDisplayName(requestedDay)
       return NextResponse.json(
         {
@@ -159,12 +166,12 @@ export async function POST(req: Request) {
         { status: 409 }
       )
     }
-    const allowedSlotsNormalized = new Set(docAvail.available_slots.map((s) => normalizeSlotLabel(s)))
+    const allowedSlotsNormalized = new Set(slotsForThisDay.map((s) => normalizeSlotLabel(s)))
     if (!allowedSlotsNormalized.has(normalizedTime)) {
       return NextResponse.json(
         {
           code: 'SLOT_NOT_AVAILABLE',
-          detail: `Waqtigan (${normalizedTime}) kuma jiro waqtiyada uu ${resolvedDoctorName} available yahay. Fadlan dooro mid ka mid ah waqtiyada u furan.`,
+          detail: `Waqtigan (${normalizedTime}) kuma jiro saacadaha uu ${resolvedDoctorName} firaaqo yahay maalinta ${getWeekdayDisplayName(requestedDay)}. Fadlan dooro mid ka mid ah saacadaha maalintaas u furan.`,
         },
         { status: 409 }
       )

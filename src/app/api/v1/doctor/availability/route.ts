@@ -47,8 +47,9 @@ export async function PUT(req: Request) {
 
     const body = await req.json()
     const isAvailable = Boolean(body?.is_available)
-    const availableSlots = Array.isArray(body?.available_slots) ? body.available_slots : []
+    const availableSlots = Array.isArray(body?.available_slots) ? body.available_slots : undefined
     const workingDays = Array.isArray(body?.working_days) ? body.working_days : undefined
+    const daySlots = body?.day_slots && typeof body.day_slots === 'object' ? body.day_slots : undefined
     const unavailableNote = typeof body?.unavailable_note === 'string' ? body.unavailable_note : ''
 
     const saved = await saveDoctorAvailability({
@@ -57,6 +58,7 @@ export async function PUT(req: Request) {
       is_available: isAvailable,
       available_slots: availableSlots,
       working_days: workingDays,
+      day_slots: daySlots,
       unavailable_note: unavailableNote,
     })
 

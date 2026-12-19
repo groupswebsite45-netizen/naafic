@@ -600,8 +600,8 @@ export function PatientsDirectoryContent({ isInsideAdminLayout = false }: Patien
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          {/* Quick Admit Button if Outpatient */}
-                          {!isAdmitted && (
+                          {/* Quick Admit Button only for clinical staff (hidden for Admin view-only oversight) */}
+                          {!isInsideAdminLayout && !['ADMIN', 'SUPER_ADMIN'].includes(String(user?.role || '').toUpperCase()) && !isAdmitted && (
                             <button
                               onClick={() => handleOpenAdmitModal(pat)}
                               className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-[#D90B6F] border border-rose-200 font-bold text-[11px] transition-colors cursor-pointer flex items-center gap-1"

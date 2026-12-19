@@ -3,10 +3,12 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 import { calculateMedicationTiming } from '@/lib/medication-timing'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const patientId = searchParams.get('patient_id')
     const date = searchParams.get('date')
@@ -20,9 +22,21 @@ export async function GET(req: Request) {
       orderBy: { created_at: 'desc' }
     })
 
-    // Also fetch active prescriptions to construct scheduled administration schedule
+    // Scope prescriptions strictly to active inpatients when no specific patientId is passed
+    let prescriptionWhere: any = {}
+    if (patientId) {
+      prescriptionWhere = { patient_id: patientId }
+    } else {
+      const activeAdms = await prisma.admission.findMany({
+        where: { status: { in: ['ADMITTED', 'UNDER_TREATMENT', 'OBSERVATION', 'CRITICAL'] } },
+        select: { patient_id: true }
+      })
+      const activePids = activeAdms.map(a => a.patient_id)
+      prescriptionWhere = { patient_id: { in: activePids.length > 0 ? activePids : ['NONE'] } }
+    }
     const prescriptions = await prisma.prescription.findMany({
-      where: patientId ? { patient_id: patientId } : {}
+      where: prescriptionWhere,
+      orderBy: { created_at: 'desc' }
     })
 
     return NextResponse.json({
@@ -30,6 +44,7 @@ export async function GET(req: Request) {
       prescriptions
     })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching MAR records:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch MAR records' }, { status: 500 })
   }
@@ -37,6 +52,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       patient_id,
@@ -217,6 +233,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(record, { status: 201 })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error saving MAR record:', err)
     return NextResponse.json({ detail: err.message || 'Failed to record medication administration' }, { status: 500 })
   }

@@ -87,7 +87,7 @@ export default function PublicDoctorsSection({
                     key={dept}
                     type="button"
                     onClick={() => setSelectedDept(dept)}
-                    className={`min-h-[40px] px-4 py-2 rounded-full text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                    className={`pub-squash-btn min-h-[44px] px-4 py-2 rounded-full text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-gradient-to-r from-[#F50078] to-[#FF2A92] text-white shadow-[0_8px_24px_-6px_rgba(245,0,120,0.75)]'
                         : 'bg-white/10 hover:bg-white/20 text-white/80 hover:text-white border border-white/15'
@@ -101,16 +101,18 @@ export default function PublicDoctorsSection({
           </PublicReveal>
         )}
 
-        {/* Doctors Grid */}
+        {/* Doctors Grid (Pose-to-Pose animated filter transition + Real Live Availability & Days) */}
         {filteredDoctors.length > 0 ? (
-          <div className={`grid grid-cols-1 sm:grid-cols-2 ${filteredDoctors.length >= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2 max-w-4xl mx-auto'} gap-6 sm:gap-8`}>
+          <div key={selectedDept} className={`pub-pose-pop grid grid-cols-1 sm:grid-cols-2 ${filteredDoctors.length >= 3 ? 'lg:grid-cols-3' : 'lg:grid-cols-2 max-w-4xl mx-auto'} gap-6 sm:gap-8`}>
             {filteredDoctors.map((doc, idx) => {
               const portrait = resolveDoctorPortrait(doc, idx)
+              const isDocAvail = doc.isAvailableForBooking !== false
+              const docDays = doc.workingDays && doc.workingDays.length > 0 ? doc.workingDays : ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu']
               return (
                 <PublicReveal key={doc.id} delayMs={idx * 90}>
                   <PublicTiltCard
                     variant="white"
-                    className="group h-full rounded-3xl bg-white text-[#061B3A] border border-white/20 shadow-[0_24px_60px_-20px_rgba(4,18,41,0.7)] flex flex-col"
+                    className="group h-full rounded-3xl bg-white text-[#061B3A] border border-white/20 shadow-[0_24px_60px_-20px_rgba(4,18,41,0.7)] hover:shadow-[0_28px_70px_-14px_rgba(245,0,120,0.35)] flex flex-col"
                   >
                     {/* Doctor Photo Banner */}
                     <div className="relative h-56 sm:h-64 overflow-hidden bg-[#061B3A]">
@@ -127,9 +129,13 @@ export default function PublicDoctorsSection({
                             'linear-gradient(180deg, rgba(6,27,58,0.05) 35%, rgba(6,27,58,0.85) 100%)',
                         }}
                       />
-                      <span className="absolute top-4 left-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 text-[#061B3A] text-[10.5px] font-black shadow-md">
-                        <span className="w-2 h-2 rounded-full bg-[#F50078] animate-pulse" />
-                        <span>{doc.status === 'Active' ? 'Available for Booking' : doc.status}</span>
+                      <span className={`absolute top-4 left-4 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10.5px] font-black shadow-md ${
+                        isDocAvail
+                          ? 'bg-white/95 text-[#061B3A]'
+                          : 'bg-rose-600 text-white'
+                      }`}>
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${isDocAvail ? 'bg-emerald-500 animate-pulse' : 'bg-white'}`} />
+                        <span>{isDocAvail ? 'Available for Booking' : 'Not Available'}</span>
                       </span>
 
                       <div className="absolute bottom-4 inset-x-5 text-white">
@@ -147,11 +153,11 @@ export default function PublicDoctorsSection({
                         <div className="flex items-center justify-between text-xs font-semibold text-[#061B3A]/75 pb-3 border-b border-[#061B3A]/10">
                           <span className="inline-flex items-center gap-1.5">
                             <Building2 className="w-3.5 h-3.5 text-[#F50078]" />
-                            NAAFIC Specialist Hospital
+                            {docDays.join(' • ')}
                           </span>
                           <span className="inline-flex items-center gap-1 text-[#061B3A] font-bold">
                             <Clock className="w-3.5 h-3.5 text-[#F50078]" />
-                            Daily Clinic
+                            {isDocAvail ? (doc.hoursSummary || 'Daily Clinic') : 'OFF'}
                           </span>
                         </div>
 

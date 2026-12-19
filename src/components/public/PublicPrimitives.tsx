@@ -117,24 +117,25 @@ export function PublicMagneticButton({
       style={{
         transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
         transition: pos.active
-          ? 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease'
-          : 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease',
+          ? 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease'
+          : 'transform 460ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 260ms ease',
       }}
-      className={`group/pmag relative overflow-hidden will-change-transform ${className}`}
+      className={`pub-squash-btn group/pmag relative overflow-hidden will-change-transform min-h-[44px] ${className}`}
       {...rest}
     >
       {shimmer && !disabled && (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -translate-x-full group-hover/pmag:translate-x-full transition-transform duration-700 ease-out bg-gradient-to-r from-transparent via-white/30 to-transparent"
+          className="pointer-events-none absolute inset-0 -translate-x-full group-hover/pmag:translate-x-full transition-transform duration-600 ease-out bg-gradient-to-r from-transparent via-white/30 to-transparent"
         />
       )}
+      {/* Follow-through inner label with trailing spring inertia */}
       <span
         style={{
-          transform: `translate3d(${pos.x * 0.25}px, ${pos.y * 0.25}px, 0)`,
+          transform: `translate3d(${pos.x * 0.32}px, ${pos.y * 0.32}px, 0)`,
           transition: pos.active
-            ? 'transform 0.16s cubic-bezier(0.22, 1, 0.36, 1)'
-            : 'transform 0.55s cubic-bezier(0.22, 1, 0.36, 1)',
+            ? 'transform 200ms cubic-bezier(0.34, 1.56, 0.64, 1)'
+            : 'transform 520ms cubic-bezier(0.34, 1.56, 0.64, 1)',
         }}
         className={`relative z-10 inline-flex items-center justify-center gap-2 ${innerClassName}`}
       >
@@ -196,10 +197,11 @@ export function PublicTiltCard({
       style={{
         transform: isTouch
           ? undefined
-          : `perspective(1000px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) translateZ(0)`,
+          : `perspective(1100px) rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg) translate3d(0, ${tilt.active ? -4 : 0}px, 0)`,
+        transformStyle: 'preserve-3d',
         transition: tilt.active
-          ? 'transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease, border-color 0.25s ease'
-          : 'transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease, border-color 0.3s ease',
+          ? 'transform 140ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 220ms ease, border-color 220ms ease'
+          : 'transform 480ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 280ms ease, border-color 260ms ease',
       }}
       className={`relative overflow-hidden will-change-transform ${className}`}
     >
@@ -259,9 +261,10 @@ export function PublicReveal({
       ref={ref}
       style={{
         transitionDelay: `${delayMs}ms`,
+        transitionTimingFunction: 'cubic-bezier(0.16, 1, 0.3, 1)',
       }}
-      className={`transition-all duration-700 ease-out ${
-        shown ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'
+      className={`transition-all duration-600 will-change-transform ${
+        shown ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-7 scale-[0.985]'
       } ${className}`}
     >
       {children}

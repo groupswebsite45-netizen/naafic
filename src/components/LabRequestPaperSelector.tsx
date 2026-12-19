@@ -15,7 +15,8 @@ export interface LabPaperColumn {
   categories: LabPaperCategory[]
 }
 
-// Exact 4-column physical layout matching the Somali American General Hospital paper form
+// Modern 4-column layout matching the Hospital Clinical Laboratory Request & Result Form
+// Sections: 1. HEMATOLOGY | 2. BIOCHEMISTRY | 3. SEROLOGY | 4. URINALYSIS & STOOL EXAMINATION
 export const SAGH_PAPER_COLUMNS: LabPaperColumn[] = [
   {
     columnIndex: 1,
@@ -23,25 +24,16 @@ export const SAGH_PAPER_COLUMNS: LabPaperColumn[] = [
       {
         category: 'HEMATOLOGY',
         tests: [
-          { id: 'CBC', label: 'CBC (Full Blood Count)' },
-          { id: 'ESR', label: 'ESR' },
-          { id: 'Hb', label: 'Hb' },
-          { id: 'blood group', label: 'blood group' },
-          { id: 'Random Blood Sugar (RBS)', label: 'Random Blood Sugar (RBS)' },
-          { id: 'Fasting Blood Sugar (FBS)', label: 'Fasting Blood Sugar (FBS)' },
-        ],
-      },
-      {
-        category: 'INFECTIOUS DISEASES / SEROLOGY',
-        tests: [
-          { id: 'HBsAg', label: 'HBsAg' },
-          { id: 'Anti-HCV', label: 'Anti-HCV' },
-          { id: 'HIV I & II', label: 'HIV I & II' },
-          { id: 'syphilis', label: 'syphilis' },
-          { id: 'Malaria Test', label: 'Malaria Test' },
-          { id: 'Toxoplasma', label: 'Toxoplasma' },
-          { id: 'Brucella Test', label: 'Brucella Test' },
-          { id: 'H.pylori', label: 'H.pylori' },
+          { id: 'CBC (Full Blood Count)', label: 'CBC (Full Blood Count — Hb, HCT, RBC, WBC, PLT, Diff)' },
+          { id: 'Hemoglobin (Hb)', label: 'Hemoglobin (Hb) — g/dL' },
+          { id: 'Hematocrit (HCT)', label: 'Hematocrit (HCT) — %' },
+          { id: 'RBC Count', label: 'RBC Count — mm³' },
+          { id: 'WBC Count', label: 'WBC Count — mm³' },
+          { id: 'Platelets', label: 'Platelets — mm³' },
+          { id: 'Differential Leukocyte Count (Formula)', label: 'Differential Leukocyte Count (Neut, Lymph, Mono, Eos, Baso)' },
+          { id: 'ESR (VES)', label: 'ESR (VES) — mm/Hr & mm/2hrs' },
+          { id: 'Malaria Blood Smear', label: 'Malaria Blood Smear' },
+          { id: 'Blood Grouping', label: 'Blood Grouping (ABO / Rh)' },
         ],
       },
     ],
@@ -50,26 +42,21 @@ export const SAGH_PAPER_COLUMNS: LabPaperColumn[] = [
     columnIndex: 2,
     categories: [
       {
-        category: 'INFLAMMATION / IMMUNOLOGY',
+        category: 'BIOCHEMISTRY',
         tests: [
-          { id: 'CRP', label: 'CRP' },
-          { id: 'Rheumatoid Factor (RF)', label: 'Rheumatoid Factor (RF)' },
-          { id: 'Widal Test', label: 'Widal Test' },
-          { id: 'malaria', label: 'malaria' },
-        ],
-      },
-      {
-        category: 'HORMONES / ENDOCRINOLOGY',
-        tests: [
-          { id: 'TSH', label: 'TSH' },
-          { id: 'FT4', label: 'FT4' },
-          { id: 'FSH', label: 'FSH' },
-          { id: 'LH', label: 'LH' },
-          { id: 'Prolactin', label: 'Prolactin' },
-          { id: 'Estradiol (E2)', label: 'Estradiol (E2)' },
-          { id: 'Progesterone', label: 'Progesterone' },
-          { id: 'vitamin D', label: 'vitamin D' },
-          { id: 'HbA1c', label: 'HbA1c' },
+          { id: 'Glucose', label: 'Glucose (75–115 mg/dL)' },
+          { id: 'B. Urea', label: 'B. Urea (10–50 mg/dL)' },
+          { id: 'Creatinine', label: 'Creatinine (Up to 1.3 mg/dL)' },
+          { id: 'Uric Acid', label: 'Uric Acid (4–7 mg/dL)' },
+          { id: 'Bilirubin Direct', label: 'Bilirubin Direct (0–0.25 mg/dL)' },
+          { id: 'Bilirubin Total', label: 'Bilirubin Total (0–1.1 mg/dL)' },
+          { id: 'Cholesterol Total', label: 'Cholesterol Total (150–260 mg/dL)' },
+          { id: 'Total Protein', label: 'Total Protein (6–8 g/L)' },
+          { id: 'SGOT (AST)', label: 'SGOT / AST (10–12 U/L)' },
+          { id: 'SGPT (ALT)', label: 'SGPT / ALT (0–12 U/L)' },
+          { id: 'Alkaline Phosphatase (ALP)', label: 'Alkaline Phosphatase (ALP)' },
+          { id: 'Albumin', label: 'Albumin' },
+          { id: 'Sputum', label: 'Sputum (AFB / Microscopy)' },
         ],
       },
     ],
@@ -78,21 +65,21 @@ export const SAGH_PAPER_COLUMNS: LabPaperColumn[] = [
     columnIndex: 3,
     categories: [
       {
-        category: 'BIOCHEMISTRY',
+        category: 'SEROLOGY',
         tests: [
-          { id: 'Random Blood Sugar (RBS)', label: 'Random Blood Sugar (RBS)' },
-          { id: 'Fasting Blood Sugar (FBS)', label: 'Fasting Blood Sugar (FBS)' },
-          { id: 'Creatinine', label: 'Creatinine' },
-          { id: 'Uric Acid', label: 'Uric Acid' },
-          { id: 'Sodium (Na+)', label: 'Sodium (Na⁺)' },
-          { id: 'Potassium (K+)', label: 'Potassium (K⁺)' },
-          { id: 'Calcium (Ca2+)', label: 'Calcium (Ca²⁺)' },
-          { id: 'Magnesium (Mg2+)', label: 'Magnesium (Mg²⁺)' },
-          { id: 'Liver Function Test (LFT)', label: 'Liver Function Test (LFT)' },
-          { id: 'AST', label: 'AST' },
-          { id: 'ALP', label: 'ALP' },
-          { id: 'Bilirubin', label: 'Bilirubin' },
-          { id: 'Albumin', label: 'Albumin' },
+          { id: 'Typhoid O Titer', label: 'Typhoid O Titer (1:40)' },
+          { id: 'Typhoid H Titer', label: 'Typhoid H Titer (1:40)' },
+          { id: 'Paratyphoid A Titer', label: 'Paratyphoid A Titer (1:40)' },
+          { id: 'Paratyphoid B Titer', label: 'Paratyphoid B Titer (1:40)' },
+          { id: 'Brucella abortus', label: 'Brucella abortus (1:40)' },
+          { id: 'Proteus', label: 'Proteus (1:40)' },
+          { id: 'VDRL Test', label: 'VDRL Test (NEG)' },
+          { id: 'Antistreptolysin O (ASO)', label: 'Antistreptolysin O / ASO (1:200)' },
+          { id: 'C-Reactive Protein (CRP)', label: 'C-Reactive Protein / CRP' },
+          { id: 'Rheumatoid Factor (RF)', label: 'Rheumatoid Factor / RF (NEG)' },
+          { id: 'Toxoplasmosis', label: 'Toxoplasmosis (NEG)' },
+          { id: 'HIV', label: 'HIV (NEG)' },
+          { id: 'H. pylori', label: 'H. pylori (NEG)' },
         ],
       },
     ],
@@ -101,16 +88,17 @@ export const SAGH_PAPER_COLUMNS: LabPaperColumn[] = [
     columnIndex: 4,
     categories: [
       {
-        category: 'STOOL EXAMINATION',
+        category: 'URINALYSIS',
         tests: [
-          { id: 'Stool R/E', label: 'Stool R/E' },
+          { id: 'Urinalysis (Full R/E)', label: 'Urinalysis (Reaction, Glucose, Protein, Bilirubin + Microscopy)' },
+          { id: 'Urine for Pregnancy Test (UPT)', label: 'Urine for Pregnancy Test (UPT)' },
+          { id: 'Microscopical Examination', label: 'Microscopical Examination (WBC, RBC, Epithelial, Crystals, Casts, Parasites)' },
         ],
       },
       {
-        category: 'URINALYSIS',
+        category: 'STOOL EXAMINATION',
         tests: [
-          { id: 'Urinalysis / R/E', label: 'Urinalysis / R/E' },
-          { id: 'Urine Pregnancy', label: 'Urine Pregnancy' },
+          { id: 'Stool Examination (Full)', label: 'Stool Examination (Macroscopical + Full Ova & Parasites)' },
         ],
       },
     ],
@@ -163,26 +151,11 @@ export default function LabRequestPaperSelector({
     return ALL_DISTINCT_TEST_IDS.length > 0 && ALL_DISTINCT_TEST_IDS.every(id => isTestSelected(id))
   }, [tokenSet])
 
-  // Toggle individual test
+  // Toggle individual test cleanly (checking CBC only toggles CBC, not unrelated categories!)
   const handleToggleTest = (test: LabPaperCategory['tests'][0]) => {
     if (disabled) return
 
     const isSelected = isTestSelected(test.id)
-    const isCbc = test.id.toUpperCase() === 'CBC' || test.label.toLowerCase().includes('cbc (full blood count)')
-
-    // Special rule: When CBC is checked, automatically check all other diagnostic tests across the entire form
-    if (isCbc) {
-      if (isSelected) {
-        // Unchecking CBC clears/deselects all tests
-        onChange('')
-      } else {
-        // Checking CBC selects ALL diagnostic tests across the entire laboratory request form!
-        onChange(ALL_DISTINCT_TEST_IDS.join(', '))
-      }
-      return
-    }
-
-    // Normal single test toggle
     if (isSelected) {
       const lower = test.id.toLowerCase()
       const next = currentTokens.filter(t => t.toLowerCase() !== lower)
@@ -254,7 +227,7 @@ export default function LabRequestPaperSelector({
               </span>
             </div>
             <div className="text-[11px] text-slate-500 font-medium">
-              Select diagnostic tests by category. Full panel tests like <strong className="text-indigo-900 font-bold">CBC</strong> automatically expand all 15 parameters in the Laboratory.
+              Select diagnostic tests by section (<strong className="text-indigo-900 font-bold">Hematology, Biochemistry, Serology, Urinalysis, Stool</strong>). Full panels expand automatically in the Laboratory portal.
             </div>
           </div>
         </div>
@@ -304,7 +277,7 @@ export default function LabRequestPaperSelector({
           type="text"
           value={filterQuery}
           onChange={e => setFilterQuery(e.target.value)}
-          placeholder="Filter tests by name (e.g. CBC, ESR, RBS, Thyroid, LFT, Stool)..."
+          placeholder="Filter tests by name (e.g. CBC, Glucose, Creatinine, Typhoid, Brucella, Urinalysis, Stool)..."
           className="w-full pl-9 pr-9 py-2 rounded-xl border border-slate-300 bg-gradient-to-r from-slate-50 via-rose-50/20 to-slate-50 text-xs text-slate-800 placeholder:text-slate-400 font-semibold focus:outline-none focus:from-white focus:to-white focus:border-rose-400 focus:ring-4 focus:ring-rose-500/10 transition-all shadow-2xs"
         />
         {filterQuery && (

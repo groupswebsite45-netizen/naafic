@@ -158,7 +158,7 @@ export function AdminSidebar({ mobileOpen = false, onCloseMobile }: AdminSidebar
         style={{
           background: 'linear-gradient(180deg, #061B3A 0%, #09234B 52%, #041229 100%)'
         }}
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen ${
+        className={`fixed lg:sticky top-0 left-0 z-50 lg:z-30 h-screen ${
           collapsed ? 'w-72 lg:w-[86px]' : 'w-72 lg:w-[278px] xl:w-[288px]'
         } max-w-[85vw] text-white border-r border-white/10 flex flex-col transition-all duration-300 ease-in-out shrink-0 shadow-[12px_0_40px_rgba(4,18,41,0.28)] overflow-hidden ${
           mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'

@@ -50,7 +50,6 @@ import {
   MessageSquare,
   Calendar,
   Search,
-  Menu,
   X,
   PanelLeftClose,
   PanelLeftOpen,
@@ -762,7 +761,54 @@ export default function LabDashboardPage() {
     }
   }
 
+  const [nowTick, setNowTick] = useState<number>(() => Date.now())
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  const isLabOrderCompleted = (lab: any): boolean => {
+    const st = String(lab?.status || '').trim().toLowerCase()
+    return (
+      st === 'completed' ||
+      st === 'done' ||
+      st === 'finalized' ||
+      st === 'prescribed' ||
+      st === 'archived' ||
+      st === 'returned' ||
+      st === 'dispatched'
+    )
+  }
+
+  // 3-Hour Edit Lock Window for completed laboratory results
+  const RESULT_LOCK_WINDOW_MS = 3 * 60 * 60 * 1000
+  const getLabResultLockInfo = (lab: any) => {
+    const completed = isLabOrderCompleted(lab)
+    const refRaw = lab?.updated_at || lab?.calculated_at || lab?.paid_at || lab?.created_at
+    const refMs = refRaw ? new Date(refRaw).getTime() : 0
+    const elapsedMs = refMs > 0 ? Math.max(0, nowTick - refMs) : RESULT_LOCK_WINDOW_MS + 1
+    const remainingMs = completed ? Math.max(0, RESULT_LOCK_WINDOW_MS - elapsedMs) : RESULT_LOCK_WINDOW_MS
+    const isLocked = completed && remainingMs <= 0
+    const totalSecs = Math.floor(remainingMs / 1000)
+    const hrs = Math.floor(totalSecs / 3600)
+    const mins = Math.floor((totalSecs % 3600) / 60)
+    const secs = totalSecs % 60
+    const remainingFormatted = `${String(hrs).padStart(2, '0')}h ${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`
+    return {
+      isCompleted: completed,
+      isLocked,
+      remainingMs,
+      remainingFormatted,
+    }
+  }
+
   const handleInvestigateAndTest = async (lab: LabRequestType) => {
+    // Completed / Returned / Prescribed orders are locked — open read-only report instead of re-investigating
+    if (isLabOrderCompleted(lab)) {
+      openResultModal(lab, true)
+      return
+    }
     const isPaid = (lab.payment_status || '').toUpperCase() === 'PAID'
     if (!isPaid) {
       alert(`⚠️ Payment Required: The fee for ${lab.patient_name || lab.patientName} has not been approved by Reception yet. Testing cannot begin until payment is approved.`)
@@ -997,6 +1043,13 @@ export default function LabDashboardPage() {
   const saveResults = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedLab) return
+
+    // Enforce 3-hour result lock if timer expired while editing
+    if (getLabResultLockInfo(selectedLab).isLocked) {
+      alert('🔒 Result Locked: Waqtigii wax-ka-beddelka natiijada (3 saacadood) wuu dhammaaday. Natiijadan lama beddeli karo.')
+      setIsViewingResults(true)
+      return
+    }
 
     // All tests across active category groups
     const allTests: LISResultItem[] = activeCategoryGroups.flatMap(g => g.tests)
@@ -1325,17 +1378,8 @@ export default function LabDashboardPage() {
               className="pointer-events-none absolute bottom-0 inset-x-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#F50078]/70 to-transparent"
             />
 
-            {/* Left Header: Mobile Drawer, Desktop Collapse, Title & Search */}
+            {/* Left Header: Desktop Collapse, Title & Search */}
             <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(!sidebarOpen)}
-                aria-label="Toggle Navigation"
-                className="lg:hidden p-2 rounded-xl bg-white/10 text-white hover:bg-[#F50078] border border-white/15 transition-all shrink-0 cursor-pointer active:scale-95"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-
               <button
                 type="button"
                 onClick={toggleSidebarCollapsed}
@@ -2058,15 +2102,32 @@ export default function LabDashboardPage() {
                             </td>
                             <td className="py-3 px-1.5 sm:px-4">
                               {(() => {
+                                const isCompletedOrder = isLabOrderCompleted(lab)
                                 const isPaid = (lab.payment_status || '').toUpperCase() === 'PAID'
                                 const isReady = lab.status === 'Ready for Processing' || lab.status === 'Ready for Laboratory' || lab.status === 'Awaiting Sample'
 
-                                if (lab.status === 'Completed') {
+                                if (isCompletedOrder) {
+                                  const stLower = String(lab.status || '').trim().toLowerCase()
+                                  const labelText = stLower === 'prescribed' || stLower === 'archived' || stLower === 'returned'
+                                    ? 'Completed & Returned'
+                                    : 'Completed'
+                                  const lockInfo = getLabResultLockInfo(lab)
                                   return (
-                                    <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold inline-flex items-center gap-1.5 bg-[#061B3A] text-white border border-[#061B3A]">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-[#F50078] shrink-0" />
-                                      <span>Completed</span>
-                                    </span>
+                                    <div className="flex flex-col items-start gap-1">
+                                      <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold inline-flex items-center gap-1.5 bg-emerald-50 text-emerald-800 border border-emerald-300">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                                        <span>✓ {labelText}</span>
+                                      </span>
+                                      {lockInfo.isLocked ? (
+                                        <span className="px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[9.5px] font-black">
+                                          🔒 Locked (3h+ Expired)
+                                        </span>
+                                      ) : (
+                                        <span className="px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200 text-[9.5px] font-mono font-bold">
+                                          ⏱ {lockInfo.remainingFormatted}
+                                        </span>
+                                      )}
+                                    </div>
                                   )
                                 }
                                 if (lab.status === 'In Progress') {
@@ -2097,7 +2158,7 @@ export default function LabDashboardPage() {
                             </td>
                             <td className="py-3 px-1.5 sm:px-4 text-center">
                               <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-2">
-                                {lab.status !== 'Completed' && lab.status !== 'In Progress' && (
+                                {!isLabOrderCompleted(lab) && lab.status !== 'In Progress' && (
                                   ((lab.payment_status || '').toUpperCase() === 'PAID') ? (
                                     <button
                                       type="button"
@@ -2136,16 +2197,16 @@ export default function LabDashboardPage() {
                                   </button>
                                 )}
 
-                                {lab.status === 'Completed' && (
+                                {isLabOrderCompleted(lab) && (
                                   <button
                                     type="button"
                                     onClick={() => openResultModal(lab, true)}
-                                    className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-[#F5F7FC] hover:bg-[#061B3A] text-[#061B3A] hover:text-white border border-[#061B3A]/15 font-extrabold text-[10.5px] sm:text-xs transition-all flex items-center justify-center gap-1 cursor-pointer w-full sm:w-auto"
-                                    title="View recorded test findings and print report"
+                                    className="px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-[#061B3A] text-emerald-800 hover:text-white border border-emerald-300 hover:border-[#061B3A] font-extrabold text-[10.5px] sm:text-xs transition-all flex items-center justify-center gap-1 cursor-pointer w-full sm:w-auto"
+                                    title="Completed & returned to Doctor — click to view/print final report"
                                   >
                                     <Eye className="w-3.5 h-3.5 shrink-0" />
                                     <span className="sm:hidden">View</span>
-                                    <span className="hidden sm:inline">View Results</span>
+                                    <span className="hidden sm:inline">View Report</span>
                                   </button>
                                 )}
                               </div>
@@ -2289,6 +2350,43 @@ export default function LabDashboardPage() {
                   </div>
                 </div>
               )}
+
+              {/* TOP 3-HOUR RESULT LOCK TIMER BANNER */}
+              {(() => {
+                const lockInfo = getLabResultLockInfo(selectedLab)
+                if (lockInfo.isCompleted && lockInfo.isLocked) {
+                  return (
+                    <div className="mb-3 p-3 sm:p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-rose-900 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+                      <div className="flex items-center gap-2 font-extrabold">
+                        <span className="text-base">🔒</span>
+                        <span>Result Permanently Locked — 3-Hour Edit Window Expired (Natiijada waxba lagama beddeli karo 3 saacadood kadib)</span>
+                      </div>
+                      <span className="px-2.5 py-1 rounded-full bg-rose-600 text-white font-mono font-black text-[10.5px]">
+                        00h 00m 00s • LOCKED
+                      </span>
+                    </div>
+                  )
+                }
+                if (lockInfo.isCompleted) {
+                  return (
+                    <div className="mb-3 p-3 sm:p-3.5 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs">
+                      <div className="flex items-center gap-2 font-extrabold">
+                        <span className="text-base">⏱️</span>
+                        <span>3-Hour Edit Window Active (Wax ka beddelka natiijadu wuu xirmi doonaa marka waqtigu dhammaado)</span>
+                      </div>
+                      <span className="px-3 py-1 rounded-full bg-[#061B3A] text-white font-mono font-black text-[11px] tracking-wide">
+                        ⏱ {lockInfo.remainingFormatted} remaining
+                      </span>
+                    </div>
+                  )
+                }
+                return (
+                  <div className="mb-3 px-3.5 py-2.5 rounded-2xl bg-indigo-50/80 border border-indigo-200 text-indigo-900 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold">
+                    <span>⏱️ 3-Hour Lock Policy: Once completed, results can only be edited within 3 hours before permanent lock.</span>
+                    <span className="font-mono font-black text-[#F50078]">3h 00m Window</span>
+                  </div>
+                )
+              })()}
 
               {/* FULL VIEW MODE: PATIENT INFO + DOCTOR REQUEST + LAB RESPONSE + COMPLETE WORKFLOW HISTORY */}
               {isViewingResults ? (() => {
@@ -2815,17 +2913,27 @@ export default function LabDashboardPage() {
                         >
                           🖨 Print Medical Report
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => { setIsViewingResults(false) }}
-                          className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold cursor-pointer transition-all flex items-center justify-center gap-1.5 shadow-xs text-xs"
-                          title="Edit and update laboratory results"
-                        >
-                          <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
-                          </svg>
-                          Edit Results
-                        </button>
+                        {getLabResultLockInfo(selectedLab).isLocked ? (
+                          <span
+                            className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-not-allowed"
+                            title="3-hour edit window has expired — result is permanently locked"
+                          >
+                            <span>🔒</span>
+                            <span>Locked (3h Expired)</span>
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => { setIsViewingResults(false) }}
+                            className="w-full sm:w-auto px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 font-bold cursor-pointer transition-all flex items-center justify-center gap-1.5 shadow-xs text-xs"
+                            title="Edit and update laboratory results (within 3-hour window)"
+                          >
+                            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                            </svg>
+                            Edit Results ({getLabResultLockInfo(selectedLab).remainingFormatted})
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={closeResultModal}

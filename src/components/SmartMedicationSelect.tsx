@@ -348,6 +348,9 @@ export default function SmartMedicationSelect({
         <input
           ref={inputRef}
           type="text"
+          role="combobox"
+          aria-expanded={isOpen}
+          aria-autocomplete="list"
           required={required}
           value={query}
           onFocus={() => {

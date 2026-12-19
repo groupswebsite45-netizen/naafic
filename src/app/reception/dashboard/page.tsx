@@ -52,7 +52,7 @@ import {
   Flame, Zap, Receipt, ShieldCheck, Bed, Building2, UserCheck, Thermometer, Clock, Sparkles,
   Calculator, FlaskConical, Scan, Edit3, Printer, Pill,
   LayoutDashboard, MessageSquare, Layers, BedDouble, Bell, ChevronRight,
-  PanelLeftClose, PanelLeftOpen, Menu, Users, Search
+  PanelLeftClose, PanelLeftOpen, Users, Search
 } from 'lucide-react'
 import {
   AdminMagneticButton,
@@ -771,8 +771,8 @@ export default function ReceptionDashboardPage() {
           ...p,
           name: p.full_name || p.name || 'Patient',
           full_name: p.full_name || p.name || 'Patient',
-          patientId: p.patient_id || p.patientId || `P-${String(p.id).padStart(4, '0')}`,
-          patient_id: p.patient_id || p.patientId || `P-${String(p.id).padStart(4, '0')}`,
+          patientId: p.patient_id || p.patientId || String(p.id),
+          patient_id: p.patient_id || p.patientId || String(p.id),
           bloodGroup: p.bloodGroup || p.blood_group || 'Unknown',
           blood_group: p.blood_group || p.bloodGroup || 'Unknown'
         })))
@@ -959,8 +959,8 @@ export default function ReceptionDashboardPage() {
           ...p,
           name: p.full_name || p.name || 'Patient',
           full_name: p.full_name || p.name || 'Patient',
-          patientId: p.patient_id || p.patientId || `P-${String(p.id).padStart(4, '0')}`,
-          patient_id: p.patient_id || p.patientId || `P-${String(p.id).padStart(4, '0')}`,
+          patientId: p.patient_id || p.patientId || String(p.id),
+          patient_id: p.patient_id || p.patientId || String(p.id),
           bloodGroup: p.bloodGroup || p.blood_group || 'Unknown',
           blood_group: p.blood_group || p.bloodGroup || 'Unknown'
         })))
@@ -1651,7 +1651,7 @@ export default function ReceptionDashboardPage() {
 
       if (!map.has(key)) {
         map.set(key, {
-          patient_id: pId || `PT-${rx.id}`,
+          patient_id: pId || String(rx.id),
           patient_name: pName,
           doctor_name: rx.doctor_name || 'Attending Doctor',
           prescriptions: [],
@@ -2785,17 +2785,10 @@ export default function ReceptionDashboardPage() {
   }, [payments])
 
   const formatShortPatientId = (patId?: string | null, fallbackId?: number | string) => {
-    if (patId && String(patId).trim()) {
-      return String(patId).trim()
-    }
-    if (fallbackId !== undefined && fallbackId !== null && String(fallbackId).trim()) {
-      const num = Number(fallbackId)
-      if (!isNaN(num)) {
-        return `P-${String(num).padStart(4, '0')}`
-      }
-      return String(fallbackId).trim()
-    }
-    return 'P-0001'
+    const raw = patId && String(patId).trim() ? String(patId).trim() : (fallbackId !== undefined && fallbackId !== null ? String(fallbackId).trim() : '')
+    if (!raw) return '1'
+    const cleaned = raw.replace(/^(PAT-APT-|PID-|PAT-|PT-|NH-|P-|#)/i, '').replace(/^0+(?=\d)/, '')
+    return cleaned || raw
   }
 
   const normalizePatientMatchId = (id?: string | number | null) => {
@@ -5930,17 +5923,8 @@ export default function ReceptionDashboardPage() {
               className="pointer-events-none absolute bottom-0 inset-x-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#F50078]/70 to-transparent"
             />
 
-            {/* Left Header: Mobile Drawer Toggle, Desktop Collapse Toggle & Title */}
+            {/* Left Header: Desktop Collapse Toggle & Title */}
             <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(prev => !prev)}
-                aria-label="Toggle Navigation"
-                className="lg:hidden p-2 rounded-xl bg-white/10 text-white hover:bg-[#F50078] border border-white/15 shrink-0 transition-all duration-150 shadow-xs cursor-pointer active:scale-95"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-
               <button
                 type="button"
                 onClick={toggleSidebarCollapsed}

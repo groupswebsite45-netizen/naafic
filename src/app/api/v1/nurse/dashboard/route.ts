@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const wardName = searchParams.get('ward')
     const nurseIdStr = searchParams.get('nurse_id')
@@ -45,7 +47,9 @@ export async function GET(req: Request) {
     for (const adm of admissions) {
       const v = latestVitalsByPatient[adm.patient_id]
       if (v) {
-        if (v.status === 'CRITICAL' || (v.spo2 && parseInt(v.spo2) < 90) || (v.temperature && parseFloat(v.temperature) > 102.5)) {
+        const tempNum = v.temperature ? parseFloat(String(v.temperature)) : NaN
+        const isCriticalFever = !isNaN(tempNum) && ((tempNum <= 45 && tempNum >= 39.2) || (tempNum > 45 && tempNum > 102.5))
+        if (v.status === 'CRITICAL' || (v.spo2 && parseInt(v.spo2) < 90) || isCriticalFever) {
           criticalCount++
           criticalPatientsList.push({
             patient_id: adm.patient_id,
@@ -71,10 +75,13 @@ export async function GET(req: Request) {
       }
     })
 
+    const startOfToday = new Date()
+    startOfToday.setHours(0, 0, 0, 0)
     const administeredToday = await prisma.medicationAdministration.findMany({
       where: {
         patient_id: { in: patientIds.length > 0 ? patientIds : ['NONE'] },
-        status: 'GIVEN'
+        status: 'GIVEN',
+        created_at: { gte: startOfToday }
       }
     })
 
@@ -105,8 +112,9 @@ export async function GET(req: Request) {
       }
     }
 
-    // 6. Ward Bed Occupancy Stats
+    // 6. Ward Bed Occupancy Stats (scoped to ward filter when selected)
     const wardBeds = await prisma.wardBed.findMany({
+      where: wardName && wardName !== 'ALL' ? { ward_name: wardName } : undefined,
       orderBy: [{ ward_name: 'asc' }, { bed_no: 'asc' }]
     })
 
@@ -144,6 +152,7 @@ export async function GET(req: Request) {
       admissions: admissions.slice(0, 10)
     })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching nurse dashboard data:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch nurse dashboard' }, { status: 500 })
   }

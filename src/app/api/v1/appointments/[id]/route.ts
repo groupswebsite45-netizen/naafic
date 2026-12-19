@@ -4,6 +4,7 @@ export const revalidate = 0
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { requireReception, forbidAdminMutation } from '@/lib/auth'
+import { generateNextSequentialPatientId } from '@/lib/patientIdGenerator'
 import { isAdminRole, getNormalizedRole, getStaffNameVariants } from '@/lib/userIsolation'
 
 const VALID_APPOINTMENT_STATUSES = [
@@ -168,18 +169,10 @@ export async function PUT(
         if (existingPat) {
           resolvedPatientId = existingPat.patient_id
         } else {
-          const lastPatient = await tx.patient.findFirst({
-            orderBy: { id: 'desc' },
-            select: { id: true, patient_id: true }
-          })
-          let nextNum = 1
-          if (lastPatient) {
-            const parsedPId = parseInt(String(lastPatient.patient_id || '').replace(/\D/g, ''), 10)
-            nextNum = Math.max(lastPatient.id, isNaN(parsedPId) ? 0 : parsedPId) + 1
-          }
+          const nextPatientId = await generateNextSequentialPatientId(tx)
           const createdPat = await tx.patient.create({
             data: {
-              patient_id: String(nextNum),
+              patient_id: nextPatientId,
               full_name: resolvedPatientName,
               phone: parsedPhone,
               age: 25,

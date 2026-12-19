@@ -1173,6 +1173,13 @@ export default function InpatientWardBedManagement({ onBackToDashboard }: Props)
     }
   }
 
+  // Search, Filter, Pagination & Collapse for Pending Inpatient Bed Assignments
+  const [pendingSearch, setPendingSearch] = useState('')
+  const [pendingFilter, setPendingFilter] = useState<'ALL' | 'DOCTOR' | 'UNASSIGNED'>('ALL')
+  const [pendingPage, setPendingPage] = useState(1)
+  const [pendingPerPage, setPendingPerPage] = useState(6)
+  const [pendingCollapsed, setPendingCollapsed] = useState(false)
+
   // Pending Doctor Inpatient Admission Orders + Any Unassigned INPATIENT Awaiting Bed
   const pendingAdmissionOrders = useMemo(() => {
     const activeOccupiedIds = new Set<string>()
@@ -1561,76 +1568,203 @@ export default function InpatientWardBedManagement({ onBackToDashboard }: Props)
 
       </div>
 
-      {/* 1.5. Doctor Inpatient Admission Orders — Awaiting Bed Assignment */}
-      {pendingAdmissionOrders.length > 0 && (
-        <div className="rounded-3xl bg-gradient-to-r from-purple-50 via-amber-50/70 to-rose-50/50 border-2 border-purple-200 shadow-sm overflow-hidden">
-          <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-purple-900 via-[#0f2d59] to-indigo-900 text-white flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0" />
-              <h2 className="text-xs sm:text-sm font-black tracking-tight">
-                Pending Inpatient Bed Assignments ({pendingAdmissionOrders.length})
-              </h2>
-              <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/40 text-[10px] font-black uppercase">
-                Action Needed
-              </span>
-            </div>
-            <p className="text-[11px] text-purple-100/90 font-medium">
-              Patients classified as Inpatient by Doctor or Reception — click Assign Bed to place them in a Ward.
-            </p>
-          </div>
-          <div className="p-3 sm:p-4 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {pendingAdmissionOrders.map((ord) => (
-              <div
-                key={ord.id}
-                className="p-3.5 rounded-2xl bg-white border border-purple-200/90 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-3"
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-black text-slate-900 truncate">{ord.patient_name}</div>
-                      <div className="text-[11px] font-mono font-bold text-slate-500">
-                        ID: {ord.patient_id}{ord.admission_id ? ` • ${ord.admission_id}` : ''}
-                      </div>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase shrink-0 border ${
-                      ord.isDoctorOrder
-                        ? 'bg-purple-100 text-purple-800 border-purple-200'
-                        : 'bg-amber-100 text-amber-800 border-amber-200'
-                    }`}>
-                      {ord.isDoctorOrder ? 'Doctor Order' : 'Unassigned IPD'}
-                    </span>
-                  </div>
-                  <div className="text-[11px] text-slate-600 space-y-0.5 pt-1 border-t border-slate-100">
-                    <div>
-                      <span className="text-slate-400 font-bold">Recommended Ward:</span>{' '}
-                      <span className="font-extrabold text-[#0D4ED8]">{ord.ward_name}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-400 font-bold">Doctor:</span>{' '}
-                      <span className="font-bold text-slate-800">{ord.attending_doctor}</span>
-                    </div>
-                    {ord.diagnosis && (
-                      <div className="truncate" title={ord.diagnosis}>
-                        <span className="text-slate-400 font-bold">Diagnosis:</span>{' '}
-                        <span className="font-medium text-slate-700">{ord.diagnosis}</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
+      {/* 1.5. Doctor Inpatient Admission Orders — Searchable, Filterable, Paginated & Collapsible */}
+      {pendingAdmissionOrders.length > 0 && (() => {
+        const doctorOrdersCount = pendingAdmissionOrders.filter(o => o.isDoctorOrder).length
+        const unassignedCount = pendingAdmissionOrders.length - doctorOrdersCount
+        const q = pendingSearch.trim().toLowerCase()
+        const filteredPending = pendingAdmissionOrders.filter(ord => {
+          if (pendingFilter === 'DOCTOR' && !ord.isDoctorOrder) return false
+          if (pendingFilter === 'UNASSIGNED' && ord.isDoctorOrder) return false
+          if (!q) return true
+          return (
+            String(ord.patient_name || '').toLowerCase().includes(q) ||
+            String(ord.patient_id || '').toLowerCase().includes(q) ||
+            String(ord.admission_id || '').toLowerCase().includes(q) ||
+            String(ord.attending_doctor || '').toLowerCase().includes(q) ||
+            String(ord.ward_name || '').toLowerCase().includes(q) ||
+            String(ord.diagnosis || '').toLowerCase().includes(q)
+          )
+        })
+        const totalPages = Math.max(1, Math.ceil(filteredPending.length / pendingPerPage))
+        const safePage = Math.min(pendingPage, totalPages)
+        const startIdx = (safePage - 1) * pendingPerPage
+        const pagedPending = filteredPending.slice(startIdx, startIdx + pendingPerPage)
+
+        return (
+          <div className="rounded-3xl bg-gradient-to-r from-purple-50 via-amber-50/70 to-rose-50/50 border-2 border-purple-200 shadow-sm overflow-hidden">
+            <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-purple-900 via-[#0f2d59] to-indigo-900 text-white flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0" />
+                <h2 className="text-xs sm:text-sm font-black tracking-tight">
+                  Pending Inpatient Bed Assignments ({pendingAdmissionOrders.length})
+                </h2>
+                <span className="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-300/40 text-[10px] font-black uppercase">
+                  Action Needed
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="hidden lg:inline text-[11px] text-purple-100/85 font-medium">
+                  Search or paginate below — click Assign Bed to place in a Ward
+                </span>
                 <button
                   type="button"
-                  onClick={() => openAssignBedForOrder(ord)}
-                  className="w-full py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs shadow-sm active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  onClick={() => setPendingCollapsed(prev => !prev)}
+                  className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-[11px] font-extrabold cursor-pointer transition-colors"
                 >
-                  <Bed className="w-3.5 h-3.5" />
-                  <span>Assign Bed Now</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
+                  {pendingCollapsed ? 'Expand Queue ▼' : 'Hide Queue ▲'}
                 </button>
               </div>
-            ))}
+            </div>
+
+            {!pendingCollapsed && (
+              <div className="p-3 sm:p-4 space-y-3">
+                {/* Search + Filter Pills + Per-Page Bar */}
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 bg-white/90 p-2.5 rounded-2xl border border-purple-200/80">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <input
+                      type="text"
+                      value={pendingSearch}
+                      onChange={(e) => { setPendingSearch(e.target.value); setPendingPage(1) }}
+                      placeholder="Search pending inpatient by name, ID, doctor, or ward..."
+                      className="w-full pl-3.5 pr-8 py-2 text-xs font-semibold rounded-xl border border-slate-200 bg-slate-50 focus:bg-white"
+                    />
+                    {pendingSearch && (
+                      <button
+                        type="button"
+                        onClick={() => { setPendingSearch(''); setPendingPage(1) }}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-600 font-black text-xs cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[
+                      { id: 'ALL', label: `All (${pendingAdmissionOrders.length})` },
+                      { id: 'DOCTOR', label: `Doctor Orders (${doctorOrdersCount})` },
+                      { id: 'UNASSIGNED', label: `Unassigned IPD (${unassignedCount})` },
+                    ].map(f => (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => { setPendingFilter(f.id as any); setPendingPage(1) }}
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-extrabold cursor-pointer transition-all ${
+                          pendingFilter === f.id
+                            ? 'bg-[#0f2d59] text-white shadow-xs'
+                            : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                    <select
+                      value={pendingPerPage}
+                      onChange={(e) => { setPendingPerPage(Number(e.target.value)); setPendingPage(1) }}
+                      className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-700 border border-slate-200 cursor-pointer"
+                      title="Cards per page"
+                    >
+                      <option value={6}>6 / page</option>
+                      <option value={9}>9 / page</option>
+                      <option value={12}>12 / page</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Paginated Cards Grid */}
+                {pagedPending.length === 0 ? (
+                  <div className="p-8 rounded-2xl bg-white border border-purple-100 text-center text-xs font-bold text-slate-500">
+                    No pending inpatient matches &ldquo;{pendingSearch}&rdquo;.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                    {pagedPending.map((ord) => (
+                      <div
+                        key={ord.id}
+                        className="p-3.5 rounded-2xl bg-white border border-purple-200/90 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-3"
+                      >
+                        <div className="space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-sm font-black text-slate-900 truncate">{ord.patient_name}</div>
+                              <div className="text-[11px] font-mono font-bold text-slate-500">
+                                ID: {ord.patient_id}{ord.admission_id ? ` • ${ord.admission_id}` : ''}
+                              </div>
+                            </div>
+                            <span className={`px-2 py-0.5 rounded-full text-[9.5px] font-black uppercase shrink-0 border ${
+                              ord.isDoctorOrder
+                                ? 'bg-purple-100 text-purple-800 border-purple-200'
+                                : 'bg-amber-100 text-amber-800 border-amber-200'
+                            }`}>
+                              {ord.isDoctorOrder ? 'Doctor Order' : 'Unassigned IPD'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-600 space-y-0.5 pt-1 border-t border-slate-100">
+                            <div>
+                              <span className="text-slate-400 font-bold">Recommended Ward:</span>{' '}
+                              <span className="font-extrabold text-[#0D4ED8]">{ord.ward_name}</span>
+                            </div>
+                            <div>
+                              <span className="text-slate-400 font-bold">Doctor:</span>{' '}
+                              <span className="font-bold text-slate-800">{ord.attending_doctor}</span>
+                            </div>
+                            {ord.diagnosis && (
+                              <div className="truncate" title={ord.diagnosis}>
+                                <span className="text-slate-400 font-bold">Diagnosis:</span>{' '}
+                                <span className="font-medium text-slate-700">{ord.diagnosis}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openAssignBedForOrder(ord)}
+                          className="w-full py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs shadow-sm active:scale-[0.99] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Bed className="w-3.5 h-3.5" />
+                          <span>Assign Bed Now</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Pagination Footer */}
+                {filteredPending.length > pendingPerPage && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                    <span className="text-[11px] font-bold text-slate-600 tabular-nums">
+                      Showing {startIdx + 1}–{Math.min(startIdx + pendingPerPage, filteredPending.length)} of {filteredPending.length} pending inpatients
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setPendingPage(p => Math.max(1, p - 1))}
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold disabled:opacity-40 cursor-pointer"
+                      >
+                        ← Prev
+                      </button>
+                      <span className="px-3 py-1.5 rounded-xl bg-[#0f2d59] text-white font-black text-[11px] tabular-nums">
+                        Page {safePage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setPendingPage(p => Math.min(totalPages, p + 1))}
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 font-bold disabled:opacity-40 cursor-pointer"
+                      >
+                        Next →
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )
+      })()}
 
       {/* 2. Controls & Search Toolbar */}
       <div className="p-3 sm:p-4 rounded-3xl bg-white border border-slate-200 shadow-xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-3.5">

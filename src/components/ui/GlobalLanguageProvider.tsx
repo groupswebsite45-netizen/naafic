@@ -23,12 +23,13 @@ export function useAppLanguage() {
 }
 
 const STORAGE_KEY = 'naafic_hms_language'
-const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'TEXTAREA', 'INPUT', 'SELECT', 'OPTION'])
+const SKIP_TAGS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'CODE', 'PRE', 'TEXTAREA', 'INPUT'])
 
 export default function GlobalLanguageProvider({ children }: { children: React.ReactNode }) {
   const [lang, setLangState] = useState<AppLanguage>('en')
   const [mounted, setMounted] = useState(false)
   const originalsRef = useRef<WeakMap<Text, string>>(new WeakMap())
+  const placeholderOriginalsRef = useRef<WeakMap<Element, string>>(new WeakMap())
   const applyingRef = useRef(false)
 
   useEffect(() => {
@@ -57,6 +58,32 @@ export default function GlobalLanguageProvider({ children }: { children: React.R
     document.documentElement.lang = lang
 
     const originals = originalsRef.current
+    const placeholderOriginals = placeholderOriginalsRef.current
+
+    const processPlaceholders = (root: Element) => {
+      const inputs = root.querySelectorAll('input[placeholder], textarea[placeholder]')
+      inputs.forEach((el) => {
+        if (el.closest('[data-no-translate="true"]')) return
+        const inputEl = el as HTMLInputElement | HTMLTextAreaElement
+        if (lang === 'so') {
+          const current = inputEl.placeholder || ''
+          const base = placeholderOriginals.has(el) ? (placeholderOriginals.get(el) || '') : current
+          const translated = translateTextToSomali(base)
+          if (translated && translated !== current) {
+            if (!placeholderOriginals.has(el)) {
+              placeholderOriginals.set(el, current)
+            }
+            inputEl.placeholder = translated
+          }
+        } else if (placeholderOriginals.has(el)) {
+          const orig = placeholderOriginals.get(el)
+          if (orig !== undefined && inputEl.placeholder !== orig) {
+            inputEl.placeholder = orig
+          }
+          placeholderOriginals.delete(el)
+        }
+      })
+    }
 
     const processNode = (node: Node) => {
       if (node.nodeType === Node.TEXT_NODE) {
@@ -98,6 +125,7 @@ export default function GlobalLanguageProvider({ children }: { children: React.R
           processNode(current)
           current = walker.nextNode()
         }
+        processPlaceholders(el)
       }
     }
 
@@ -119,12 +147,13 @@ export default function GlobalLanguageProvider({ children }: { children: React.R
     const observer = new MutationObserver(() => {
       if (applyingRef.current) return
       if (timer) clearTimeout(timer)
-      timer = setTimeout(applyAll, 120)
+      timer = setTimeout(applyAll, 100)
     })
 
     observer.observe(document.body, {
       childList: true,
       subtree: true,
+      characterData: true,
     })
 
     return () => {

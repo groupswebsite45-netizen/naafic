@@ -33,6 +33,8 @@ function normalizeMedicineIdentity(
 
 export async function GET(req: Request) {
   try {
+    const currentUser = await getCurrentUser(req).catch(() => null)
+    const isAdmin = Boolean(currentUser && isAdminRole(currentUser))
     const { searchParams } = new URL(req.url)
     const category = searchParams.get('category')
     const status = searchParams.get('status')
@@ -185,10 +187,13 @@ export async function GET(req: Request) {
 
       return {
         ...med,
+        purchase_price: isAdmin ? med.purchase_price : null,
+        cost_hidden: !isAdmin,
+        price_locked: true,
         quantity: totalStock,
         valid_stock: validStock,
         batches_count: medBatches.length,
-        batches: medBatches,
+        batches: isAdmin ? medBatches : medBatches.map((b) => ({ ...b, purchase_price: null, cost_hidden: true })),
         status: calculatedStatus
       }
     })

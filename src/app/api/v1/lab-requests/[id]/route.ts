@@ -61,6 +61,35 @@ async function handleUpdate(req: Request, idStr: string) {
       panelItems
     } = body
 
+    // 3-HOUR RESULT LOCK GUARD:
+    // Once a lab result is Completed/Returned, laboratory results CANNOT be modified after 3 hours (10,800,000 ms).
+    // Doctors transitioning status -> Prescribed/Archived without altering results remain allowed.
+    const RESULT_LOCK_WINDOW_MS = 3 * 60 * 60 * 1000
+    const existingStatusLower = String(labReq.status || '').trim().toLowerCase()
+    const isAlreadyCompletedLab = ['completed', 'done', 'finalized', 'prescribed', 'archived', 'returned', 'dispatched'].includes(existingStatusLower)
+    const isMutatingResultData =
+      results_summary !== undefined ||
+      resultsSummary !== undefined ||
+      panel_items !== undefined ||
+      panelItems !== undefined ||
+      attachment_url !== undefined ||
+      attachmentUrl !== undefined ||
+      (status !== undefined && ['in progress', 'pending', 'completed'].includes(String(status).trim().toLowerCase()))
+
+    if (isAlreadyCompletedLab && isMutatingResultData) {
+      const refTime = (labReq as any).updated_at || (labReq as any).calculated_at || labReq.created_at
+      const elapsedMs = refTime ? Date.now() - new Date(refTime).getTime() : RESULT_LOCK_WINDOW_MS + 1
+      if (elapsedMs >= RESULT_LOCK_WINDOW_MS) {
+        return NextResponse.json(
+          {
+            code: 'RESULT_EDIT_WINDOW_EXPIRED',
+            detail: 'Waqtigii wax-ka-beddelka natiijada (3 saacadood) wuu dhammaaday. This lab result is permanently locked after 3 hours and cannot be modified.',
+          },
+          { status: 403 }
+        )
+      }
+    }
+
     const updateData: any = {}
     if (status !== undefined) updateData.status = status
     if (urgency !== undefined) updateData.urgency = urgency

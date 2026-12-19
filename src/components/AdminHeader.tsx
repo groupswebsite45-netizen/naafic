@@ -16,7 +16,6 @@ import {
   Bell,
   X,
   Calendar,
-  Menu,
   PanelLeftOpen,
   PanelLeftClose,
   User,
@@ -114,17 +113,8 @@ export default function AdminHeader({
         className="pointer-events-none absolute bottom-0 inset-x-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#F50078]/70 to-transparent"
       />
 
-      {/* Left: Mobile Drawer Toggle, Desktop Sidebar Toggle & Page Title */}
+      {/* Left: Desktop Sidebar Toggle & Page Title */}
       <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-        <button
-          type="button"
-          onClick={toggleMobile}
-          aria-label="Open Navigation"
-          className="lg:hidden p-2 rounded-xl bg-white/10 text-white hover:bg-[#F50078] border border-white/15 shrink-0 transition-all duration-150 shadow-xs cursor-pointer active:scale-95"
-        >
-          <Menu className="w-5 h-5" />
-        </button>
-
         <button
           type="button"
           onClick={toggleCollapsed}

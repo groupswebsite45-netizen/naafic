@@ -3,6 +3,7 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 // Auto-initialize MySQL tables if not created yet
 let tablesInitialized = false
@@ -100,6 +101,7 @@ async function ensureTablesExist() {
 // GET: Fetch Maternity Data (Newborn Deliveries, Active Labor Partographs, Postnatal Checks, and Maternity Inpatients)
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     await ensureTablesExist()
 
     // 1. Fetch newborn deliveries
@@ -178,6 +180,7 @@ export async function GET(req: Request) {
 // POST: Save Newborn Delivery, Labor Partograph, or Postnatal Check
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     await ensureTablesExist()
     const body = await req.json()
     const { action = 'NEWBORN_DELIVERY' } = body
@@ -249,7 +252,11 @@ export async function POST(req: Request) {
       `,
         deliveryId, mother_id, mother_name, baby_name || `Baby of ${mother_name}`, gender, birthDate,
         Number(gestational_age_weeks) || 39, delivery_type, Number(birth_weight_kg) || 3.2, Number(head_circumference_cm) || 34.5,
-        Number(length_cm) || 50.0, Number(apgar_1min) || 9, Number(apgar_5min) || 10, apgar_10min ? Number(apgar_10min) : null, resuscitation_required ? 1 : 0,
+        Number(length_cm) || 50.0,
+        (apgar_1min !== undefined && apgar_1min !== null && apgar_1min !== '' && !isNaN(Number(apgar_1min))) ? Number(apgar_1min) : 9,
+        (apgar_5min !== undefined && apgar_5min !== null && apgar_5min !== '' && !isNaN(Number(apgar_5min))) ? Number(apgar_5min) : 10,
+        (apgar_10min !== undefined && apgar_10min !== null && apgar_10min !== '' && !isNaN(Number(apgar_10min))) ? Number(apgar_10min) : null,
+        resuscitation_required ? 1 : 0,
         cry_at_birth, cord_clamping_status, vitamin_k_administered ? 1 : 0, eye_ointment_applied ? 1 : 0,
         bcg_polio_given ? 1 : 0, birth_attendant, pediatrician_attending || null, complications || 'None',
         admission_ward, bed_no || null, maternal_blood_group || null, calculatedStatus, notes || null
@@ -336,8 +343,12 @@ export async function POST(req: Request) {
           ?, ?, ?
         )
       `,
-        mother_id, mother_name, Number(cervical_dilation_cm) || 4.0, Number(fetal_heart_rate_bpm) || 140,
-        Number(contractions_per_10min) || 3, Number(contraction_duration_sec) || 40, membrane_status,
+        mother_id, mother_name,
+        (cervical_dilation_cm !== undefined && cervical_dilation_cm !== null && cervical_dilation_cm !== '' && !isNaN(Number(cervical_dilation_cm))) ? Number(cervical_dilation_cm) : 4.0,
+        Number(fetal_heart_rate_bpm) || 140,
+        (contractions_per_10min !== undefined && contractions_per_10min !== null && contractions_per_10min !== '' && !isNaN(Number(contractions_per_10min))) ? Number(contractions_per_10min) : 3,
+        (contraction_duration_sec !== undefined && contraction_duration_sec !== null && contraction_duration_sec !== '' && !isNaN(Number(contraction_duration_sec))) ? Number(contraction_duration_sec) : 40,
+        membrane_status,
         liquor_color, moulding, descent_of_head, maternal_bp, Number(maternal_pulse) || 80,
         Number(oxytocin_drops_min) || 0, recorded_by, notes || null
       )
@@ -402,7 +413,7 @@ export async function POST(req: Request) {
           mother_id: String(mother_id),
           mother_name: String(mother_name),
           baby_id: baby_id ? String(baby_id) : null,
-          hours_postpartum: Number(hours_postpartum) || 2,
+          hours_postpartum: (hours_postpartum !== undefined && hours_postpartum !== null && hours_postpartum !== '' && !isNaN(Number(hours_postpartum))) ? Number(hours_postpartum) : 2,
           fundal_height: String(fundal_height),
           lochia_amount: String(lochia_amount),
           perineum_status: String(perineum_status),

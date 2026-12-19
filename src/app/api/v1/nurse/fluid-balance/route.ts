@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const patientId = searchParams.get('patient_id')
 
@@ -33,6 +35,7 @@ export async function GET(req: Request) {
       summary: cumulative
     })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching fluid balance:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch fluid balance' }, { status: 500 })
   }
@@ -40,6 +43,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       patient_id,
@@ -142,6 +146,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(newRecord, { status: 201 })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error saving fluid balance record:', err)
     return NextResponse.json({ detail: err.message || 'Failed to save fluid balance' }, { status: 500 })
   }

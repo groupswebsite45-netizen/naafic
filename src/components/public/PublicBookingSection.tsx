@@ -18,7 +18,7 @@ import {
   RotateCcw,
   Share2,
 } from 'lucide-react'
-import { PublicHospitalData } from './types'
+import { PublicHospitalData, PublicUpcomingDate } from './types'
 import { PublicMagneticButton, PublicReveal, SectionHeading } from './PublicPrimitives'
 import { buildBookingWhatsAppMessage, openWhatsAppShare } from '@/lib/whatsappShare'
 import {
@@ -71,21 +71,27 @@ export default function PublicBookingSection({
   const [department, setDepartment] = useState(
     initialDoctorObj?.department || preselectedDepartment || data.departments[0] || 'General Medicine'
   )
-  const [date, setDate] = useState(todayStr)
-  const [selectedTime, setSelectedTime] = useState(data.availableSlots[0] || '09:00 AM')
+  const [date, setDate] = useState('')
+  const [selectedTime, setSelectedTime] = useState('')
   const [message, setMessage] = useState('')
 
-  const [slots, setSlots] = useState<{ time: string; available: boolean }[]>(
-    (data.availableSlots || []).map((t) => ({ time: t, available: true }))
+  const [slots, setSlots] = useState<{ time: string; available: boolean }[]>([])
+  const [upcomingDates, setUpcomingDates] = useState<PublicUpcomingDate[]>(
+    initialDoctorObj?.upcomingDates || []
   )
-  const [doctorAvailable, setDoctorAvailable] = useState(true)
-  const [doctorUnavailableNote, setDoctorUnavailableNote] = useState('')
+  const [doctorAvailable, setDoctorAvailable] = useState(
+    initialDoctorObj?.isAvailableForBooking !== false
+  )
+  const [doctorUnavailableNote, setDoctorUnavailableNote] = useState(
+    initialDoctorObj?.unavailableNote || ''
+  )
   const [doctorWorkingDays, setDoctorWorkingDays] = useState<string[]>(
     initialDoctorObj?.workingDays || ['Sat', 'Sun', 'Mon', 'Tue', 'Wed', 'Thu']
   )
   const [doctorHoursSummary, setDoctorHoursSummary] = useState<string>(
     initialDoctorObj?.hoursSummary || '08:30 AM – 04:30 PM'
   )
+  const [loadingDays, setLoadingDays] = useState(false)
   const [loadingSlots, setLoadingSlots] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -125,26 +131,54 @@ export default function PublicBookingSection({
     }
   }, [preselectedDoctor])
 
-  // Fetch real-time slot availability for the selected date (prevents any two people booking the same time)
+  // Step 1: When doctor changes, load THAT doctor's live available days (patient chooses a day first!)
   useEffect(() => {
-    if (!date) return
+    if (!doctorName) return
     let active = true
-    setLoadingSlots(true)
-    fetch(
-      `/api/v1/public/hospital-info?doctor=${encodeURIComponent(doctorName || '')}&date=${encodeURIComponent(date)}`
-    )
+    setLoadingDays(true)
+    setDate('')
+    setSlots([])
+    setSelectedTime('')
+    fetch(`/api/v1/public/hospital-info?doctor=${encodeURIComponent(doctorName)}`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (!active || !json) return
-        const isDocAvail = json.isAvailable !== false && Array.isArray(json.slots) && json.slots.length > 0
+        const nextDates: PublicUpcomingDate[] = Array.isArray(json.upcomingDates) ? json.upcomingDates : []
+        const isDocAvail = json.isAvailable !== false && nextDates.length > 0
         setDoctorAvailable(isDocAvail)
         setDoctorUnavailableNote(String(json.unavailableNote || ''))
         if (Array.isArray(json.workingDays)) setDoctorWorkingDays(json.workingDays)
         if (typeof json.hoursSummary === 'string' && json.hoursSummary) setDoctorHoursSummary(json.hoursSummary)
+        setUpcomingDates(nextDates)
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingDays(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [doctorName])
+
+  // Step 2: Only AFTER the patient chooses one of the doctor's available days, load THAT day's live hours
+  useEffect(() => {
+    if (!doctorName || !date) {
+      setSlots([])
+      setSelectedTime('')
+      return
+    }
+    let active = true
+    setLoadingSlots(true)
+    fetch(
+      `/api/v1/public/hospital-info?doctor=${encodeURIComponent(doctorName)}&date=${encodeURIComponent(date)}`
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (!active || !json) return
         const nextSlots = Array.isArray(json.slots) ? json.slots : []
         setSlots(nextSlots)
-        // If currently selected slot became unavailable, auto-select the first available slot
-        if (!isDocAvail) {
+        if (typeof json.hoursSummary === 'string' && json.hoursSummary) setDoctorHoursSummary(json.hoursSummary)
+        if (json.isAvailable === false || nextSlots.length === 0) {
           setSelectedTime('')
         } else {
           const stillOpen = nextSlots.find(
@@ -169,23 +203,33 @@ export default function PublicBookingSection({
     e.preventDefault()
     setErrorMsg(null)
 
-    const nameRes = validatePatientName(patientName, 'Patient full name')
+    // Postel's Law: be liberal in what we accept (normalize local 061.../61... phone & trimmed email cleanly)
+    const rawDigits = phone.replace(/\D/g, '')
+    const normalizedPhoneInput =
+      rawDigits.length === 9 && /^[679]/.test(rawDigits)
+        ? `+252${rawDigits}`
+        : rawDigits.length === 10 && rawDigits.startsWith('0')
+          ? `+252${rawDigits.slice(1)}`
+          : phone.trim()
+    const normalizedEmailInput = email.trim().toLowerCase()
+
+    const nameRes = validatePatientName(patientName.trim(), 'Patient full name')
     if (!nameRes.valid) {
       setErrorMsg(nameRes.error || 'Please enter a valid patient full name (letters only).')
       return
     }
-    const phoneRes = validatePublicPhone(phone, true)
+    const phoneRes = validatePublicPhone(normalizedPhoneInput, true)
     if (!phoneRes.valid) {
       setErrorMsg(phoneRes.error || 'Please enter a valid phone number (digits only).')
       return
     }
-    const emailRes = validateEmail(email, true)
+    const emailRes = validateEmail(normalizedEmailInput, true)
     if (!emailRes.valid) {
       setErrorMsg(emailRes.error || 'Please enter a valid email address.')
       return
     }
-    if (!todayStr || !/^\d{4}-\d{2}-\d{2}$/.test(todayStr)) {
-      setErrorMsg('Invalid appointment date.')
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      setErrorMsg('Fadlan marka hore dooro maalinta uu dhakhtarku firaaqo yahay (Please select an available day first).')
       return
     }
     if (!doctorAvailable || slots.length === 0) {
@@ -349,8 +393,8 @@ export default function PublicBookingSection({
             {/* Right Interactive Booking Form / Confirmation Card (Premium White — first on mobile) */}
             <div className="order-1 lg:order-2 lg:col-span-7 rounded-3xl bg-white border border-[#061B3A]/10 shadow-[0_24px_60px_-22px_rgba(6,27,58,0.16)] p-5 sm:p-8 lg:p-9">
               {confirmation ? (
-                <div className="h-full flex flex-col items-center justify-center text-center py-6 space-y-6">
-                  <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-[#F50078] to-[#FF2A92] text-white flex items-center justify-center shadow-[0_14px_32px_-8px_rgba(245,0,120,0.65)]">
+                <div className="pub-pose-pop h-full flex flex-col items-center justify-center text-center py-6 space-y-6">
+                  <div className="pub-success-bounce w-16 h-16 rounded-3xl bg-gradient-to-br from-[#F50078] to-[#FF2A92] text-white flex items-center justify-center shadow-[0_14px_32px_-8px_rgba(245,0,120,0.65)]">
                     <CheckCircle2 className="w-9 h-9" />
                   </div>
 
@@ -422,7 +466,7 @@ export default function PublicBookingSection({
                     <button
                       type="button"
                       onClick={() => openWhatsAppShare(buildBookingWhatsAppMessage(confirmation), phone)}
-                      className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md cursor-pointer transition-all"
+                      className="pub-squash-btn min-h-[46px] inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-md cursor-pointer transition-all"
                     >
                       <Share2 className="w-4 h-4" />
                       <span>Share via WhatsApp</span>
@@ -454,10 +498,62 @@ export default function PublicBookingSection({
                     </span>
                   </div>
 
+                  {/* Live 4-Step UX Progress Tracker (Miller's Law + Hick's Law + Exaggerated Feedback) */}
+                  {(() => {
+                    const step1Done = Boolean(patientName.trim() && phone.trim() && email.trim())
+                    const step2Done = Boolean(date)
+                    const step3Done = Boolean(selectedTime)
+                    const steps = [
+                      { num: 1, label: 'Patient Info', done: step1Done, active: !step1Done },
+                      { num: 2, label: 'Pick Day', done: step2Done, active: step1Done && !step2Done },
+                      { num: 3, label: 'Pick Time', done: step3Done, active: step2Done && !step3Done },
+                      { num: 4, label: 'Confirm', done: false, active: step1Done && step2Done && step3Done },
+                    ]
+                    const pct = step3Done && step1Done ? 92 : step2Done ? 62 : step1Done ? 35 : 10
+                    return (
+                      <div className="rounded-2xl bg-[#F5F7FC] border border-[#061B3A]/10 p-3 space-y-2.5">
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {steps.map((st) => (
+                            <div
+                              key={st.num}
+                              className={`flex items-center gap-1.5 px-2 py-1.5 rounded-xl text-[11px] font-extrabold transition-all duration-300 ${
+                                st.done
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : st.active
+                                    ? 'bg-[#FFF0F7] text-[#F50078] border border-[#F50078]/35 shadow-sm'
+                                    : 'bg-white/70 text-[#061B3A]/45 border border-transparent'
+                              }`}
+                            >
+                              <span
+                                className={`w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-black shrink-0 transition-transform duration-300 ${
+                                  st.done
+                                    ? 'bg-emerald-500 text-white scale-105'
+                                    : st.active
+                                      ? 'bg-[#F50078] text-white scale-105'
+                                      : 'bg-[#061B3A]/10 text-[#061B3A]/50'
+                                }`}
+                              >
+                                {st.done ? '✓' : st.num}
+                              </span>
+                              <span className="truncate">{st.label}</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-[#061B3A]/10 overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#F50078] via-[#FF2A92] to-emerald-500 transition-all duration-500"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })()}
+
                   {errorMsg && (
                     <div
+                      key={errorMsg}
                       role="alert"
-                      className="p-3.5 rounded-2xl bg-[#FFF0F7] border border-[#F50078]/35 text-[#C80062] text-xs font-bold flex items-start gap-2.5"
+                      className="pub-shake-error p-3.5 rounded-2xl bg-[#FFF0F7] border border-[#F50078]/35 text-[#C80062] text-xs font-bold flex items-start gap-2.5"
                     >
                       <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#F50078]" />
                       <span>{errorMsg}</span>
@@ -531,21 +627,25 @@ export default function PublicBookingSection({
 
                     <div className="space-y-1.5">
                       <label htmlFor="pub-apt-date" className="block text-xs font-extrabold text-[#061B3A]">
-                        Appointment Date *
+                        Selected Appointment Day *
                       </label>
                       <input
                         id="pub-apt-date"
-                        type="date"
-                        required
-                        min={todayStr}
-                        max={todayStr}
-                        value={todayStr}
+                        type="text"
                         readOnly
                         disabled
+                        value={
+                          date
+                            ? (() => {
+                                const found = upcomingDates.find((u) => u.date === date)
+                                return found ? `${found.label} (${found.soDay}) — ${found.date}` : date
+                              })()
+                            : 'Select an available day below...'
+                        }
                         className="w-full min-h-[46px] px-4 py-2.5 rounded-xl bg-[#EEF2F9] border border-[#061B3A]/15 text-base sm:text-sm font-semibold text-[#061B3A]/85 cursor-not-allowed focus:outline-none"
                       />
                       <p className="text-[10.5px] font-semibold text-[#061B3A]/55">
-                        Locked to today&apos;s date (Taariikhda maanta — lama beddeli karo)
+                        Hoos ka dooro maalmaha uu dhakhtarku firaaqo yahay
                       </p>
                     </div>
                   </div>
@@ -622,80 +722,125 @@ export default function PublicBookingSection({
                     </div>
                   </div>
 
-                  {/* Doctor Working Days & Hours Banner (Maalmaha & Waqtiga Dhakhtarka) */}
+                  {/* STEP 1: Select Doctor's Available Day (Staging Focus + Hick's/Miller's Law + Doherty Skeleton) */}
                   {doctorName && (
-                    <div className="p-3.5 sm:p-4 rounded-2xl bg-[#F5F7FC] border border-[#061B3A]/12 space-y-2.5">
+                    <div className="pub-stage-focus p-4 rounded-2xl bg-[#F5F7FC] border border-[#061B3A]/12 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#061B3A]">
-                          <CalendarCheck className="w-4 h-4 text-[#F50078]" />
-                          <span>Doctor Working Days &amp; Hours (Maalmaha &amp; Waqtiga Dhakhtarka)</span>
+                        <div className="flex items-center gap-2 text-xs font-extrabold text-[#061B3A]">
+                          <span className="w-5 h-5 rounded-full bg-[#F50078] text-white text-[10px] font-black inline-flex items-center justify-center shrink-0">
+                            1
+                          </span>
+                          <span>Dooro Maalinta uu Dhakhtarku Firaaqo yahay (Select Available Day) *</span>
                         </div>
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white border border-[#061B3A]/12 text-[11px] font-extrabold text-[#061B3A]">
-                          <Clock className="w-3.5 h-3.5 text-[#F50078]" />
-                          <span>{doctorHoursSummary || '08:30 AM – 04:30 PM'}</span>
-                        </span>
+                        {loadingDays && (
+                          <span className="text-[11px] font-bold text-[#F50078] inline-flex items-center gap-1">
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                            Loading days...
+                          </span>
+                        )}
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {[
-                          { id: 'Sat', label: 'Sat / Sabti' },
-                          { id: 'Sun', label: 'Sun / Axad' },
-                          { id: 'Mon', label: 'Mon / Isniin' },
-                          { id: 'Tue', label: 'Tue / Talaado' },
-                          { id: 'Wed', label: 'Wed / Arbaco' },
-                          { id: 'Thu', label: 'Thu / Khamiis' },
-                          { id: 'Fri', label: 'Fri / Jimco' },
-                        ].map((d) => {
-                          const works = doctorWorkingDays.includes(d.id)
-                          return (
-                            <span
-                              key={d.id}
-                              className={`px-2.5 py-1 rounded-lg text-[10.5px] font-bold border ${
-                                works
-                                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                                  : 'bg-white/60 text-[#061B3A]/35 border-[#061B3A]/10 line-through'
-                              }`}
-                            >
-                              {d.label}
-                            </span>
-                          )
-                        })}
-                      </div>
+
+                      {loadingDays ? (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                          {[0, 1, 2, 3].map((i) => (
+                            <div key={i} className="pub-skeleton h-[74px] rounded-xl border border-[#061B3A]/8" />
+                          ))}
+                        </div>
+                      ) : !doctorAvailable || upcomingDates.length === 0 ? (
+                        <div className="p-4 rounded-2xl bg-[#FFF0F7] border border-[#F50078]/35 text-center space-y-1.5">
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F50078]/15 text-[#C80062] text-[11px] font-black uppercase tracking-wider">
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            <span>Not Available</span>
+                          </div>
+                          <p className="text-xs font-extrabold text-[#061B3A]">
+                            {doctorName} is currently Not Available for online booking.
+                          </p>
+                          {doctorUnavailableNote && (
+                            <p className="text-[11px] font-semibold text-[#C80062]">
+                              Note: {doctorUnavailableNote}
+                            </p>
+                          )}
+                          <p className="text-[11px] font-medium text-[#061B3A]/65">
+                            Fadlan dooro dhakhtar kale oo available ah.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
+                          {upcomingDates.slice(0, 8).map((u) => {
+                            const isPicked = date === u.date
+                            return (
+                              <button
+                                key={u.date}
+                                type="button"
+                                onClick={() => setDate(u.date)}
+                                className={`pub-squash-btn min-h-[68px] p-2.5 rounded-xl border text-left cursor-pointer ${
+                                  isPicked
+                                    ? 'bg-[#061B3A] text-white border-[#F50078] ring-2 ring-[#F50078]/30 shadow-md'
+                                    : 'bg-white hover:bg-[#FFF0F7] text-[#061B3A] border-[#061B3A]/12 hover:border-[#F50078]/40'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1">
+                                  <span className="font-extrabold text-xs">{u.label}</span>
+                                  <span
+                                    className={`text-[9.5px] font-black px-1.5 py-0.5 rounded-md ${
+                                      isPicked
+                                        ? 'bg-[#F50078] text-white'
+                                        : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    }`}
+                                  >
+                                    {u.soDay}
+                                  </span>
+                                </div>
+                                <div className={`text-[10px] font-mono mt-1 ${isPicked ? 'text-white/80' : 'text-[#061B3A]/60'}`}>
+                                  {u.hoursSummary}
+                                </div>
+                                <div className={`text-[9.5px] font-bold mt-0.5 ${isPicked ? 'text-[#FF5CAA]' : 'text-emerald-700'}`}>
+                                  {u.slotsCount} time slots
+                                </div>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
 
-                  {/* Row 4: Live Time Slots */}
+                  {/* STEP 2: Live Time Slots for the Selected Day */}
                   <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-extrabold text-[#061B3A]">
-                        Select Available Time Slot *
+                      <label className="text-xs font-extrabold text-[#061B3A] flex items-center gap-2">
+                        <span className="w-5 h-5 rounded-full bg-[#061B3A] text-white text-[10px] font-black inline-flex items-center justify-center shrink-0">
+                          2
+                        </span>
+                        <span>
+                          {date
+                            ? `Dooro Saacadda (${upcomingDates.find((u) => u.date === date)?.label || date}) *`
+                            : 'Dooro Saacadda Maalinta la Doortay (Select Time Slot) *'}
+                        </span>
                       </label>
                       {loadingSlots && (
                         <span className="text-[11px] font-bold text-[#F50078] inline-flex items-center gap-1">
                           <Loader2 className="w-3 h-3 animate-spin" />
-                          Checking availability...
+                          Loading hours...
                         </span>
                       )}
                     </div>
-                    {!loadingSlots && (!doctorAvailable || slots.length === 0) ? (
-                      <div className="p-4 rounded-2xl bg-[#FFF0F7] border border-[#F50078]/35 text-center space-y-1.5">
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#F50078]/15 text-[#C80062] text-[11px] font-black uppercase tracking-wider">
-                          <AlertCircle className="w-3.5 h-3.5" />
-                          <span>Not Available</span>
-                        </div>
-                        <p className="text-xs font-extrabold text-[#061B3A]">
-                          {doctorName || 'Selected doctor'} is currently Not Available for online booking.
-                        </p>
-                        {doctorUnavailableNote && (
-                          <p className="text-[11px] font-semibold text-[#C80062]">
-                            Note: {doctorUnavailableNote}
-                          </p>
-                        )}
-                        <p className="text-[11px] font-medium text-[#061B3A]/65">
-                          Fadlan dooro dhakhtar kale oo available ah ama dib u hubi hadhow.
-                        </p>
+                    {!date ? (
+                      <div className="p-4 rounded-2xl bg-[#F5F7FC] border border-dashed border-[#061B3A]/20 text-center text-xs font-bold text-[#061B3A]/60">
+                        Marka hore kore ka dooro maalinta uu dhakhtarku firaaqo yahay si saacadaha maalintaas kuugu soo muuqdaan.
+                      </div>
+                    ) : loadingSlots ? (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-2.5">
+                        {[0, 1, 2, 3, 4].map((i) => (
+                          <div key={i} className="pub-skeleton h-[46px] rounded-xl border border-[#061B3A]/8" />
+                        ))}
+                      </div>
+                    ) : slots.length === 0 ? (
+                      <div className="pub-pose-pop p-4 rounded-2xl bg-[#FFF0F7] border border-[#F50078]/35 text-center text-xs font-bold text-[#C80062]">
+                        No available time slots left for this day. Fadlan dooro maalin kale.
                       </div>
                     ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-2.5">
+                      <div key={date} className="pub-pose-pop grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-2.5">
                         {slots.map((slot) => {
                           const active = selectedTime === slot.time && slot.available
                           return (
@@ -704,7 +849,7 @@ export default function PublicBookingSection({
                               type="button"
                               disabled={!slot.available}
                               onClick={() => setSelectedTime(slot.time)}
-                              className={`min-h-[42px] py-2.5 px-2.5 rounded-xl text-xs font-bold transition-all border ${
+                              className={`pub-squash-btn min-h-[46px] py-2.5 px-2.5 rounded-xl text-xs font-bold border ${
                                 !slot.available
                                   ? 'bg-[#061B3A]/5 text-[#061B3A]/30 border-[#061B3A]/5 line-through cursor-not-allowed'
                                   : active
@@ -742,7 +887,7 @@ export default function PublicBookingSection({
                   {/* Submit CTA */}
                   <PublicMagneticButton
                     type="submit"
-                    disabled={submitting || !doctorAvailable || slots.length === 0}
+                    disabled={submitting || !doctorAvailable || upcomingDates.length === 0 || !date || !selectedTime || slots.length === 0}
                     className="w-full min-h-[52px] py-4 px-6 rounded-2xl bg-gradient-to-r from-[#F50078] via-[#FF2A92] to-[#C80062] text-white font-extrabold text-sm shadow-[0_14px_34px_-10px_rgba(245,0,120,0.75)] hover:shadow-[0_18px_40px_-8px_rgba(245,0,120,0.9)] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {submitting ? (
@@ -750,10 +895,20 @@ export default function PublicBookingSection({
                         <Loader2 className="w-4 h-4 animate-spin" />
                         <span>Confirming Appointment...</span>
                       </>
-                    ) : !doctorAvailable || slots.length === 0 ? (
+                    ) : !doctorAvailable || upcomingDates.length === 0 ? (
                       <>
                         <AlertCircle className="w-4 h-4" />
                         <span>Doctor Currently Not Available</span>
+                      </>
+                    ) : !date ? (
+                      <>
+                        <CalendarCheck className="w-4 h-4" />
+                        <span>Select an Available Day First (Dooro Maalin)</span>
+                      </>
+                    ) : !selectedTime || slots.length === 0 ? (
+                      <>
+                        <Clock className="w-4 h-4" />
+                        <span>Select an Available Time Slot (Dooro Saacad)</span>
                       </>
                     ) : (
                       <>

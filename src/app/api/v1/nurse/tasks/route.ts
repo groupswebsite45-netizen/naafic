@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const patientId = searchParams.get('patient_id')
     const wardName = searchParams.get('ward')
@@ -25,6 +27,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(tasks)
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching nursing tasks:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch tasks' }, { status: 500 })
   }
@@ -32,6 +35,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       patient_id,
@@ -77,6 +81,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(task, { status: 201 })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error creating nursing task:', err)
     return NextResponse.json({ detail: err.message || 'Failed to create task' }, { status: 500 })
   }
@@ -84,6 +89,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const { id, status, completed_by, notes } = body
 
@@ -115,6 +121,7 @@ export async function PATCH(req: Request) {
 
     return NextResponse.json(updated)
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error updating nursing task:', err)
     return NextResponse.json({ detail: err.message || 'Failed to update task' }, { status: 500 })
   }

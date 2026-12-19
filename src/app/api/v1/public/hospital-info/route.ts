@@ -10,6 +10,8 @@ import {
   formatDoctorHoursSummary,
   getAllDoctorAvailabilities,
   getDoctorAvailability,
+  getSlotsForDay,
+  getUpcomingAvailableDates,
   getWeekdayDisplayName,
   getWeekdayShortFromDate,
   normalizeSlotLabel,
@@ -22,9 +24,9 @@ export async function GET(req: Request) {
     const checkDoctor = searchParams.get('doctor')?.trim()
     const checkDate = searchParams.get('date')?.trim()
 
-    // Optional lightweight slot availability query for the booking form
-    // Each doctor controls their own ON/OFF status + custom available time slots
-    if (checkDoctor && checkDate) {
+    // Optional lightweight schedule & slot availability query for the booking form
+    // Supports ?doctor=Name (returns available days) AND ?doctor=Name&date=YYYY-MM-DD (returns that exact day's hours)
+    if (checkDoctor) {
       await autoCancelMissedAppointments()
       const matchedDoctor = await prisma.user.findFirst({
         where: { role: 'DOCTOR', is_active: true, full_name: checkDoctor },
@@ -35,21 +37,39 @@ export async function GET(req: Request) {
         matchedDoctor?.id ?? null,
         matchedDoctor?.full_name || checkDoctor
       )
+      const upcomingDates = getUpcomingAvailableDates(docAvail, 7)
 
-      if (!docAvail.is_available || docAvail.available_slots.length === 0) {
+      if (!docAvail.is_available || docAvail.available_slots.length === 0 || docAvail.working_days.length === 0) {
         return NextResponse.json({
           doctor: checkDoctor,
-          date: checkDate,
+          date: checkDate || '',
           isAvailable: false,
           workingDays: docAvail.working_days,
-          hoursSummary: docAvail.hours_summary,
+          daySlots: docAvail.day_slots,
+          upcomingDates: [],
+          hoursSummary: 'Not Available',
           unavailableNote: docAvail.unavailable_note || '',
           slots: [],
         })
       }
 
+      if (!checkDate) {
+        return NextResponse.json({
+          doctor: checkDoctor,
+          date: '',
+          isAvailable: true,
+          workingDays: docAvail.working_days,
+          daySlots: docAvail.day_slots,
+          upcomingDates,
+          hoursSummary: docAvail.hours_summary,
+          unavailableNote: '',
+          slots: [],
+        })
+      }
+
       const requestedDay = getWeekdayShortFromDate(checkDate)
-      if (requestedDay && docAvail.working_days.length > 0 && !docAvail.working_days.includes(requestedDay)) {
+      const slotsForThisDay = getSlotsForDay(docAvail, requestedDay)
+      if (!requestedDay || slotsForThisDay.length === 0) {
         const dayDisplay = getWeekdayDisplayName(requestedDay)
         return NextResponse.json({
           doctor: checkDoctor,
@@ -58,6 +78,8 @@ export async function GET(req: Request) {
           dayOff: true,
           dayName: dayDisplay,
           workingDays: docAvail.working_days,
+          daySlots: docAvail.day_slots,
+          upcomingDates,
           hoursSummary: docAvail.hours_summary,
           unavailableNote: `${checkDoctor} does not work on ${dayDisplay}. Available days: ${docAvail.working_days.join(', ')}.`,
           slots: [],
@@ -84,11 +106,15 @@ export async function GET(req: Request) {
       return NextResponse.json({
         doctor: checkDoctor,
         date: checkDate,
+        dayShort: requestedDay,
+        dayName: getWeekdayDisplayName(requestedDay),
         isAvailable: true,
         workingDays: docAvail.working_days,
-        hoursSummary: docAvail.hours_summary,
+        daySlots: docAvail.day_slots,
+        upcomingDates,
+        hoursSummary: formatDoctorHoursSummary(slotsForThisDay),
         unavailableNote: '',
-        slots: docAvail.available_slots.map((time) => ({
+        slots: slotsForThisDay.map((time) => ({
           time,
           available: !bookedTimes.has(normalizeSlotLabel(time)),
         })),
@@ -168,6 +194,16 @@ export async function GET(req: Request) {
         const isAvailableForBooking = av ? Boolean(av.is_available && av.available_slots.length > 0 && av.working_days.length > 0) : true
         const slotsArr = av ? av.available_slots : [...DEFAULT_DOCTOR_SLOTS]
         const daysArr = av ? av.working_days : [...DEFAULT_WORKING_DAYS]
+        const daySlotsMap = av?.day_slots || Object.fromEntries(daysArr.map((day) => [day, [...slotsArr]]))
+        const upcomingDates = getUpcomingAvailableDates(
+          {
+            is_available: isAvailableForBooking,
+            working_days: daysArr,
+            day_slots: daySlotsMap,
+            available_slots: slotsArr,
+          },
+          7
+        )
         return {
           id: d.id,
           name: d.full_name,
@@ -178,6 +214,8 @@ export async function GET(req: Request) {
           unavailableNote: av?.unavailable_note || '',
           availableSlots: slotsArr,
           workingDays: daysArr,
+          daySlots: daySlotsMap,
+          upcomingDates,
           hoursSummary: isAvailableForBooking ? formatDoctorHoursSummary(slotsArr) : 'Not Available',
         }
       }),

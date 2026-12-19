@@ -1,8 +1,52 @@
-// Comprehensive English -> Somali dictionary for NAAFIC Specialist Hospital Management System
-// Used by GlobalLanguageProvider for instant, reversible EN <-> SO UI translation across all portals and public pages.
+// Comprehensive 3-Layer English -> Somali Translation Engine for NAAFIC Specialist Hospital HMS
+// Covers Login, Public Website, and ALL 7 Portals (Admin, Reception, Doctor, Nurse, Lab, Radiology, Pharmacy)
+// Layer 1: Exact & Case-Insensitive Lookup (550+ entries)
+// Layer 2: Dynamic Prefix/Suffix & Count Preservation (e.g. "All Orders (12)", "Email *", "+ Add Row")
+// Layer 3: Compound Separator Splitting (" • ", " | ") & Smart Template Replacement
 
 export const EN_TO_SO_EXACT: Record<string, string> = {
-  // Public Website Navigation & Hero
+  // =========================================================================
+  // 1. LOGIN & AUTHENTICATION PAGE
+  // =========================================================================
+  'ENTERPRISE EMR': 'NIDAAMKA EMR',
+  'Hospital Management & Clinical Operations': 'Maamulka Isbitaalka & Hawlaha Caafimaadka',
+  'Clinical Suite': 'Qaybaha Caafimaadka',
+  'Security': 'Amniga',
+  'Light': 'Iftiin',
+  'Dark': 'Madow',
+  'Staff Access': 'Gelitaanka Shaqaalaha',
+  'Better Care • Smarter Management • Healthier Tomorrow': 'Daryeel Wacan • Maamul Casri ah • Berri Caafimaad Qabta',
+  'Connected Care.': 'Daryeel Isku Xiran.',
+  'Intelligent Healthcare.': 'Caafimaad Casri ah.',
+  'Better Patient Outcomes.': 'Natiijooyin Wanaagsan oo Bukaan.',
+  'Unified healthcare information system seamlessly synchronizing patient triage, physician consultations, inpatient wards, laboratory pathology, pharmacy dispensing, and medical imaging.':
+    'Nidaam midaysan oo caafimaad oo si habsami leh isugu xira kala-soocidda bukaanka, baaritaanka dhakhtarka, qolalka jiifka, shaybaarka, bixinta daawooyinka, iyo sawirrada raajada.',
+  'Patient Centered': 'Bukaanka Ugu Muhiimsan',
+  'Better care always': 'Daryeel wanaagsan mar walba',
+  'Efficient': 'Hufan oo Degdeg ah',
+  'Faster workflow': 'Shaqo degdeg ah',
+  'Secure': 'Ammaan ah',
+  'Your data, our priority': 'Xogtaadu waa mudnaanteenna',
+  'Integrated': 'Isku Xiran',
+  'All in one system': 'Dhammaan hal nidaam',
+  'SECURE STAFF PORTAL': 'XARUNTA AMMAANKA EE SHAQAALAHA',
+  'Welcome Back': 'Ku Soo Dhawoow Mar Kale',
+  'Sign in to your clinical account': 'Ku gal akoonkaaga shaqada ee isbitaalka',
+  'Email Address': 'Cinwaanka Email-ka',
+  'Password': 'Furaha Sirta ah',
+  'Remember me': 'I xasuuso',
+  'Forgot password?': 'Ma ilowday furaha sirta ah?',
+  'Sign In to Workstation': 'Gal Xarunta Shaqada',
+  'Signing in...': 'Waa la gelayaa...',
+  'Together for a': 'Wadajir uga shaqeynta',
+  'Healthier Community': 'Bulsho Caafimaad Qabta',
+  '99.98% Uptime': '99.98% Diyaar ah',
+  '256-Bit Encrypted': '256-Bit Ammaan Xiran',
+  '© 2026 NAAFIC Hospital. All rights reserved.': '© 2026 Isbitaalka NAAFIC. Xuquuqda oo dhan way xifdisan tahay.',
+
+  // =========================================================================
+  // 2. PUBLIC WEBSITE & ONLINE BOOKING
+  // =========================================================================
   'Home': 'Bogga Hore',
   'About': 'Nagu Saabsan',
   'About Us': 'Nagu Saabsan',
@@ -11,6 +55,7 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Doctors': 'Dhakhaatiirta',
   'Our Doctors': 'Dhakhaatiirteena',
   'Specialists': 'Takhaatiirta',
+  'Gallery': 'Sawirrada',
   'Appointments': 'Ballamaha',
   'Appointment': 'Ballan',
   'Book Appointment': 'Qabso Ballan',
@@ -27,24 +72,21 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Log Out': 'Ka Bax',
   'LOG OUT': 'KA BAX',
   'SIGN OUT': 'KA BAX',
-
-  // Public Booking Form
+  'All Specialties': 'Dhammaan Takhasusyada',
+  'Available for Booking': 'Diyaar u ah Ballan',
+  'Book with Doctor': 'La Qabso Ballan',
+  'Patient Info': 'Xogta Bukaanka',
+  'Pick Day': 'Dooro Maalin',
+  'Pick Time': 'Dooro Saacad',
+  'Confirm': 'Xaqiiji',
   'Patient Appointment Request': 'Codsiga Ballanta Bukaanka',
   'All fields marked * are required for confirmed scheduling': 'Meelaha leh * waa qasab si ballanta loo xaqiijiyo',
   'Live Slots': 'Waqtiyada Furan',
-  'Patient Full Name *': 'Magaca Buuxa ee Bukaanka *',
   'Patient Full Name': 'Magaca Buuxa ee Bukaanka',
-  'Phone Number *': 'Lambarka Taleefanka *',
   'Phone Number': 'Lambarka Taleefanka',
-  'Email Address *': 'Cinwaanka Email-ka *',
-  'Email Address': 'Cinwaanka Email-ka',
-  'Appointment Date *': 'Taariikhda Ballanta *',
   'Appointment Date': 'Taariikhda Ballanta',
-  'Preferred Doctor *': 'Dhakhtarka la Doortay *',
   'Preferred Doctor': 'Dhakhtarka la Doortay',
-  'Medical Department *': 'Qaybta Caafimaadka *',
   'Medical Department': 'Qaybta Caafimaadka',
-  'Select Available Time Slot *': 'Dooro Waqtiga Banaan *',
   'Select Available Time Slot': 'Dooro Waqtiga Banaan',
   'Checking availability...': 'Waa la hubinayaa waqtiyada...',
   'Additional Notes / Reason for Visit (Optional)': 'Faahfaahin Dheeraad ah / Sababta Booqashada (Ikhtiyaari)',
@@ -54,23 +96,176 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Not Available': 'Ma Diyaar aha',
   'Book Another Appointment': 'Qabso Ballan Kale',
   'Appointment Confirmed!': 'Ballanta Waa La Xaqiijiyay!',
-  'Doctor Working Days & Hours (Maalmaha & Waqtiga Dhakhtarka)': 'Maalmaha & Waqtiga Shaqada Dhakhtarka',
+  'Appointment Scheduled!': 'Ballanta Waa La Qabtay!',
+  'Booking Confirmed in Hospital System': 'Ballanta Waxaa Lagu Keydiyay Nidaamka Isbitaalka',
+  'Unique Booking ID': 'Lambarka Gaarka ah ee Ballanta',
+  'Show this ID at Reception to look up your booking': 'Tus lambarkan Qaabilaadda (Reception) si ballantaada loo helo',
+  'Copy': 'Koobiyee',
+  'Copied': 'La Koobiyeeyay',
+  'Emergency Care': 'Gargaarka Degdegga ah',
+  'Lab Tests': 'Baaritaannada Shaybaarka',
+  'Digital Lab & PACS Imaging': 'Shaybaar Dijitaal ah & Sawirrada Raajada',
+  '24/7 Emergency': 'Gargaar Degdeg ah 24/7',
+  'Explore Our Services': 'Eeg Adeegyadeena',
 
-  // Core Navigation Across 7 Portals
+  // Public Navbar, Hero, About, Services, Doctors, Gallery, Contact & Footer
+  'Our Services': 'Adeegyadeena',
+  '24/7 Emergency & Inpatient Care': 'Gargaar Degdeg ah 24/7 & Jiifinta Bukaanka',
+  'Clinical Excellence': 'Tayo Caafimaad oo Sare',
+  'NAAFIC Hospital Medical Departments': 'Qaybaha Caafimaadka ee Isbitaalka NAAFIC',
+  'View All': 'Eeg Dhammaan',
+  'Staff Portal Login': 'Gelitaanka Shaqaalaha',
+  'General Medicine & OPD': 'Daawaynta Guud & Bukaan-Socodka',
+  'Physician consultations & follow-ups': 'La-tashiga dhakhaatiirta & dabagalka',
+  'Cardiology Care': 'Daryeelka Wadnaha',
+  'Heart evaluations & cardiac monitoring': 'Baaritaanka wadnaha & la socodka',
+  'Pathology Laboratory': 'Shaybaarka Caafimaadka',
+  'CBC, Biochemistry, Serology & more': 'CBC, Kiimikada Dhiigga, Serology & in kale',
+  'Digital X-Ray, CT, MRI & Ultrasound': 'X-Ray Dijitaal ah, CT, MRI & Ultrasound',
+  'Maternity & Newborn': 'Hooyada & Dhallaanka',
+  'Labor, delivery & postnatal wards': 'Foosha, dhalmada & qolalka umusha',
+  'Inpatient Nursing Wards': 'Qolalka Jiifka & Kalkaalisada',
+  '24/7 monitored beds & ICU care': 'Sariiro lala socdo 24/7 & daryeelka ICU',
+  '24/7 Pharmacy Dispensary': 'Farmashiye Furan 24/7',
+  'Verified prescriptions & OTC care': 'Warqadaha dawada la hubiyay & iibka tooska ah',
+  'Emergency & Triage': 'Gargaarka Degdegga ah & Kala-soocidda',
+  'Rapid STAT emergency response': 'Gurmad degdeg ah oo degdeg loo gaaro',
+  'Modern Healthcare.': 'Caafimaad Casri ah.',
+  'Trusted Specialists.': 'Takhaatiir la Aamini Karo.',
+  'Compassionate Care.': 'Daryeel Naxariis Leh.',
+  'Welcome to': 'Ku Soo Dhawoow',
+  'NAAFIC Specialist Hospital': 'Isbitaalka Takhasuska ee NAAFIC',
+  'in Ceelsacudi, Horseed, Abudwak — an integrated medical and diagnostic center combining specialist consultations, digital radiology, clinical pathology, monitored inpatient wards, and 24/7 pharmacy care under one connected system.':
+    'ee Ceelsacudi, Horseed, Caabudwaaq — xarun caafimaad iyo baaritaan oo isku xiran taasoo kulmisa la-tashiga takhaatiirta, raajada dijitaalka ah, shaybaarka casriga ah, qolalka jiifka ee lala socdo, iyo farmashiye 24/7 ah.',
+  'Direct Online Appointment Sync': 'Ballan Online ah oo Toos ah',
+  'Ministry of Health Licensed': 'Shatiga Wasaaradda Caafimaadka',
+  'Open 24 Hours': 'Furan 24 Saac',
+  'Accepting Patients': 'Qaabilaya Bukaannada',
+  'Open 24 Hours • Accepting Patients': 'Furan 24 Saac • Qaabilaya Bukaannada',
+  'Accredited Care': 'Daryeel la Aqoonsan yahay',
+  'Live Medical Team': 'Kooxda Caafimaadka ee Shaqada Ku Jirta',
+  'Direct scheduling available today': 'Ballan toos ah ayaa diyaar ah maanta',
+  'Integrated EMR': 'Nidaamka EMR ee Isku Xiran',
+  'Fast Digital Diagnostics': 'Baaritaan Dijitaal ah oo Degdeg ah',
+  'Lab • X-Ray • Pharmacy': 'Shaybaar • Raajo • Farmashiye',
+  'Inpatient Beds': 'Sariiraha Jiifka',
+  'Lab Diagnostics': 'Baaritaannada Shaybaarka',
+  'Clinical Units': 'Qaybaha Caafimaadka',
+  'Swipe cards': 'Jiid kaararka',
+  'Learn More': 'Baro Wax Badan',
+  'Official License': 'Shatiga Rasmiga ah',
+  'Recognized specialist medical & diagnostic hospital serving Abudwak & surrounding communities.':
+    'Isbitaal takhasus iyo baaritaan oo la aqoonsan yahay oo u adeega bulshada Caabudwaaq iyo nawaaxigeeda.',
+  'Our Mission': 'Hadafkeenna',
+  'To provide safe, timely, evidence-based medical care supported by modern laboratory, radiology, inpatient nursing, and pharmacy technology.':
+    'In la bixiyo daryeel caafimaad oo ammaan ah, degdeg ah, kuna saleysan cilmi, iyadoo la adeegsanayo shaybaar casri ah, raajo, kalkaalisnimo, iyo farmashiye tayo leh.',
+  'Our Vision': 'Aragtideenna',
+  'To be the most trusted referral and specialist hospital in the region, recognized for clinical excellence, transparency, and patient outcomes.':
+    'Inaan noqonno isbitaalka takhasuska iyo gudbinta ee loogu kalsoonida badan yahay gobolka, laguna yaqaan tayo caafimaad, hufnaan, iyo natiijooyin wanaagsan.',
+  'Schedule a Visit Today': 'Qabso Booqasho Maanta',
+  'Key Capabilities': 'Awoodaha Muhiimka ah',
+  'Outpatient & General Medicine': 'Bukaan-Socodka & Daawaynta Guud',
+  'Primary Care': 'Daryeelka Aasaasiga ah',
+  'Cardiology & Heart Care': 'Daryeelka Wadnaha',
+  'Specialist Unit': 'Qayb Takhasus ah',
+  'Clinical Pathology Laboratory': 'Shaybaarka Caafimaadka',
+  'Radiology & Diagnostic Imaging': 'Raajada & Sawirrada Baaritaanka',
+  'Digital PACS': 'Raajo Dijitaal ah',
+  'Inpatient Nursing & Ward Care': 'Jiifinta & Daryeelka Qolalka',
+  'Maternity, Labor & Newborn Care': 'Hooyada, Foosha & Dhallaanka',
+  'Maternal Care': 'Daryeelka Hooyada',
+  '24/7 Pharmacy & Dispensary': 'Farmashiga 24/7',
+  '24/7 Dispensary': 'Bixinta Dawada 24/7',
+  'Emergency & Triage Reception': 'Gargaarka Degdegga ah & Qaabilaadda',
+  '24/7 STAT': 'Degdeg 24/7',
+  'Connected Digital Hospital': 'Isbitaal Dijitaal ah oo Isku Xiran',
+  'Reception, Doctors, Lab, Radiology, Nursing, and Pharmacy share one real-time clinical system — reducing wait times and paperwork errors.':
+    'Qaabilaadda, Dhakhaatiirta, Shaybaarka, Raajada, Kalkaalisada, iyo Farmashigu waxay wadaagaan hal nidaam oo toos ah — taasoo yaraysa sugitaanka iyo qaladaadka waraaqaha.',
+  'Licensed Medical Standards': 'Heerarka Caafimaadka ee Shatiga Leh',
+  '24/7 Diagnostic & Pharmacy Access': 'Shaybaar & Farmashiye 24/7 ah',
+  'On-site pathology lab, digital PACS radiology, and an in-house dispensary ensure patients get answers and treatment under one roof.':
+    'Shaybaarka gudaha, raajada dijitaalka ah, iyo farmashiga isbitaalka waxay hubiyaan in bukaanku helo baaritaan iyo daawayn hal meel ah.',
+  'Patient-First Compassion': 'Naxariis & Mudnaanta Bukaanka',
+  'From calm reception check-in to monitored ward recovery, every touchpoint is built around dignity, clarity, and safety.':
+    'Laga bilaabo qaabilaadda deggan ilaa soo kabashada qolka jiifka, tallaabo kasta waxay ku dhisan tahay sharaf, caddaan, iyo badbaado.',
+  'Standard Appointment Hours': 'Saacadaha Caadiga ah ee Ballamaha',
+  'View Profile': 'Eeg Profile-ka',
+  'Specialist directory updates automatically from NAAFIC Hospital administration.':
+    'Liiska takhaatiirtu wuxuu si toos ah uga cusboonaysmaa maamulka Isbitaalka NAAFIC.',
+  'Availability': 'Diyaarnimada',
+  'Clinic & Consultation Details': 'Faahfaahinta Rugta & La-tashiga',
+  'Available Appointment Windows': 'Waqtiyada Banaan ee Ballamaha',
+  'Direct Hospital Integration': 'Isku-xirka Tooska ah ee Isbitaalka',
+  'Instant Sync With Our Reception Desk': 'Toos Ugu Xiran Miiska Qaabilaadda',
+  'Every online booking is recorded directly in our hospital appointment ledger and alerts our reception desk immediately — no third-party delays or duplicate forms.':
+    'Ballan kasta oo online ah waxaa toos loogu kaydiyaa diiwaanka isbitaalka iyadoo isla markiiba ogeysiis u diraysa qaabilaadda — dib-u-dhac la\'aan.',
+  'Need Urgent Emergency Help?': 'Ma u Baahan Tahay Gargaar Degdeg ah?',
+  'Choose Department & Specialist': 'Dooro Qaybta & Dhakhtarka',
+  'Select from active NAAFIC Hospital clinics and licensed doctors.': 'Ka dooro qaybaha firfircoon iyo dhakhaatiirta shatiga leh ee Isbitaalka NAAFIC.',
+  'Pick a Live Available Slot': 'Dooro Waqti Banaan oo Toos ah',
+  'Real-time availability prevents double bookings automatically.': 'Waqtiyada tooska ahi waxay si otomaatig ah uga hortagaan ballan isku dhaca.',
+  'Receive Instant Reference ID': 'Hel Lambarka Tixraaca Isla Markiiba',
+  'Present your APT reference at Ground Floor Reception upon arrival.': 'Tus lambarkaaga APT miiska qaabilaadda marka aad timaaddo.',
+  'Selected Appointment Day': 'Maalinta Ballanta la Doortay',
+  'On-Duty Specialist': 'Dhakhtar Shaqada Ku Jira',
+  'Loading days...': 'Waa la soo rarayo maalmaha...',
+  'Loading hours...': 'Waa la soo rarayo saacadaha...',
+  'Tap any photo to expand': 'Taabo sawir kasta si aad u weyneyso',
+  'Swipe': 'Jiid',
+  'Live From NAAFIC Hospital': 'Toos Uga Soo Baxa Isbitaalka NAAFIC',
+  'Community Health Announcements & Drives': 'Ogeysiisyada & Ololaha Caafimaadka Bulshada',
+  'Verified Hospital Feed': 'Wararka Rasmiga ah ee Isbitaalka',
+  '24/7 Emergency & Trauma Hotline': 'Khadka Gargaarka Degdegga ah 24/7',
+  'Need Immediate Medical Assistance?': 'Ma u Baahan Tahay Caawimaad Caafimaad oo Degdeg ah?',
+  'Our emergency doctors, triage nurses, diagnostic laboratory, and pharmacy are on duty around the clock at Ceelsacudi, Horseed, Abudwak.':
+    'Dhakhaatiirteena degdegga ah, kalkaaliyeyaasha, shaybaarka, iyo farmashigu waxay shaqeeyaan 24 saac Ceelsacudi, Horseed, Caabudwaaq.',
+  'Book Online': 'Qabso Online',
+  'Hospital Address': 'Cinwaanka Isbitaalka',
+  'Phone & Emergency': 'Taleefanka & Degdegga',
+  'Official Email': 'Email-ka Rasmiga ah',
+  'Operating Hours': 'Saacadaha Shaqada',
+  '24/7 Emergency & Wards • Daily Outpatient Clinics': 'Degdeg & Jiifin 24/7 • Rugaha Maalinlaha ah',
+  'Send Us a Message': 'Noo Soo Dir Farriin',
+  'Inquiries are routed directly to NAAFIC Specialist Hospital Administration.': 'Su\'aalaha waxaa toos loogu diraa Maamulka Isbitaalka Takhasuska ee NAAFIC.',
+  'Sending Inquiry...': 'Waa la dirayaa farriinta...',
+  'Send Message': 'Dir Farriinta',
+  'Directions': 'Tilmaanta Goobta',
+  'Quick Links': 'Xiriirro Degdeg ah',
+  'Medical Services': 'Adeegyada Caafimaadka',
+  'Contact & Emergency': 'Xiriirka & Degdegga',
+  '24/7 Emergency Desk': 'Miiska Degdegga 24/7',
+  'Hospital Staff Portal': 'Xarunta Shaqaalaha Isbitaalka',
+  'Safe • Reliable • Compassionate Care': 'Ammaan • Lagu Kalsoon yahay • Daryeel Naxariis Leh',
+  'EMR Staff Login': 'Gelitaanka Shaqaalaha EMR',
+
+  // =========================================================================
+  // 3. SIDEBAR SECTIONS & NAVIGATION ACROSS ALL 7 PORTALS
+  // =========================================================================
   'Dashboard': 'Bogga Guud',
   'Overview': 'Guudmar',
   'MAIN DESK': 'MIISKA HORE',
+  'MANAGEMENT & OPERATIONS': 'MAAMULKA & HAWLGALKA',
+  'PATIENTS & VISITS': 'BUKAANNADA & BOOQASHADA',
+  'CLINICAL DESKS': 'MIISASKA CAAFIMAADKA',
   'CLINICAL OPERATIONS': 'HAWLAHA CAAFIMAADKA',
   'PATIENT CARE & ADMISSIONS': 'DARYEELKA & JIIFINTA',
   'FINANCIAL & GENERAL': 'MAALIYADDA & GUUD',
+  'FINANCIAL & LEDGER': 'MAALIYADDA & XISAABAADKA',
   'FORMULARY & SUPPLY': 'DAWOOYINKA & KAYDKA',
+  'DIAGNOSTICS & RECORDS': 'BAARITAANKA & DIIWAANKA',
+  'COMMUNICATIONS & SETUP': 'ISGAARSIINTA & DEJINTA',
   'ADMINISTRATION': 'MAAMULKA',
+  'LAB CONSOLE': 'MAAMULKA SHAYBAARKA',
+  'PHARMACY STATION': 'XARUNTA FARMASHIGA',
+  'DISPENSARY': 'BIXINTA DAWADA',
+  'PHARMACY & DRUGS': 'FARMASHIGA & DAWOOYINKA',
   'Patients': 'Bukaannada',
   'Patients Directory': 'Liiska Bukaannada',
   'Patient Directory': 'Liiska Bukaannada',
+  'My Patients': 'Bukaannadayda',
   'Register Workspaces': 'Diiwaangelinta Bukaanka',
   'Register New Patient': 'Diiwaangeli Bukaan Cusub',
-  '+ Register New Patient': '+ Diiwaangeli Bukaan Cusub',
+  'Reception': 'Qaabilaadda',
   'Visit / Queue': 'Safafka & Booqashada',
   'Waiting Queue': 'Safka Sugitaanka',
   'Patient Queue': 'Safka Bukaannada',
@@ -79,6 +274,9 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Doctors On Duty': 'Dhakhaatiirta Shaqada Ku Jira',
   'Payments': 'Lacag Bixinta',
   'Billing & Payments': 'Biilasha & Lacag Bixinta',
+  'Medication Payments': 'Lacagta Dawooyinka',
+  'Customer Debt Ledger': 'Diiwaanka Deynta Macaamiisha',
+  'Reports & Audit Hub': 'Warbixinnada & Xisaab-xirka',
   'Invoices': 'Biilasha',
   'Expenses': 'Kharashaadka',
   'Prescriptions': 'Warqadaha Dawada',
@@ -87,11 +285,18 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Sales & POS (OTC)': 'Iibka Tooska ah (POS)',
   'Formulary Master': 'Liiska Dawooyinka',
   'Inventory': 'Kaydka',
+  'Inventory & Depot': 'Kaydka & Bakhaarka',
   'Suppliers & Vendors': 'Alaab-qeybiyeyaasha',
   'Laboratory': 'Shaybaarka',
   'Lab Requests': 'Dalabaadka Shaybaarka',
   'Lab Results': 'Natiijooyinka Shaybaarka',
+  'Laboratory Report': 'Warbixinta Shaybaarka',
+  'All Orders': 'Dhammaan Dalabaadka',
+  'Pending Requests': 'Dalabaadka Sugaya',
+  'Completed Results': 'Natiijooyinka Dhammaaday',
+  'Urgent STAT': 'Degdeg ah (STAT)',
   'Diagnostic Results': 'Natiijooyinka Baaritaanka',
+  'Medical Records': 'Diiwaanka Caafimaadka',
   'Radiology': 'Raajada (X-Ray)',
   'Radiology Requests': 'Dalabaadka Raajada',
   'Radiology & Imaging': 'Raajada & Sawirrada',
@@ -103,6 +308,7 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Inpatients': 'Bukaannada Jiifa',
   'Outpatient': 'Bukaanka Socda',
   'User Management': 'Maamulka Isticmaalayaasha',
+  'Users Management': 'Maamulka Isticmaalayaasha',
   'Users': 'Isticmaalayaasha',
   'Staff': 'Shaqaalaha',
   'Reports': 'Warbixinnada',
@@ -112,13 +318,165 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Notifications': 'Ogeysiisyada',
   'Messages': 'Farriimaha',
   'Intercom': 'Isgaarsiinta Gudaha',
+  'Intercom Live': 'Isgaarsiinta Tooska ah',
   'Settings': 'Dejinta',
   'Audit Logs': 'Diiwaanka Hawlaha',
   'COLLAPSE MENU': 'YAREE LIISKA',
+  'Quick Jump': 'U Bood Degdeg',
+  'System Administrator': 'Maamulaha Guud ee Nidaamka',
+  'SUPER ADMIN': 'MAAMULE SARE',
+  'ADMIN': 'MAAMULE',
+  'DOCTOR': 'DHAKHTAR',
+  'RECEPTIONIST': 'QAABILAAD',
+  'PHARMACIST': 'FARMASHIYE',
+  'LAB TECHNICIAN': 'FARSAMAYAQAAN SHAYBAAR',
+  'NURSE': 'KALKAALISO',
+  'RADIOLOGIST': 'KHABIIR RAAJO',
 
-  // Profile & Schedule
-  'Edit Profile': 'Wax Ka Beddel Profile-ka',
-  'Change Password': 'Beddel Furaha Sirta ah',
+  // =========================================================================
+  // 4. ADMIN PHARMACY, BOONO & OPENING STOCK + PHARMACY PORTAL
+  // =========================================================================
+  'Pharmacy & Dispensary Management': 'Maamulka Farmashiga & Bixinta Dawada',
+  'Hospital dispensary oversight • Pharmacist credentials • Shift rosters • Dispensing audits • Formulary':
+    'Kormeerka farmashiga • Aqoonsiga shaqaalaha • Jadwalka shaqada • Xisaab-xirka dawooyinka',
+  'Pharmacy Payments & Revenue': 'Lacagta & Dakhliga Farmashiga',
+  'Boono & Opening Stock (Procurement)': 'Boonada & Kaydka Hore (Opening Stock)',
+  'Prescriptions Billing': 'Biilasha Warqadaha Dawada',
+  'Pharmacists Staff': 'Shaqaalaha Farmashiga',
+  'Refresh Live Data': 'Cusbooneysii Xogta',
+  'Admin Procurement & Multi-Unit Price Governance': 'Maamulka Soo Iibsiga & Xakamaynta Qiimaha',
+  'Supplier Boono & Opening Stock Control (Kartoon → Box → Xabo)': 'Maamulka Boonada & Kaydka Hore (Kartoon → Box → Xabo)',
+  'New Supplier Boono': 'Boono Cusub oo Shirkad',
+  'Opening Stock (Hore u Yaallay)': 'Kaydka Hore (Opening Stock)',
+  'Total Vouchers': 'Wadarta Boonooyinka',
+  'Pending Pharmacy': 'Sugaya Xaraynta Farmashiga',
+  'Awaiting Batch & Expiry Entry': 'Sugaya Gelinta Batch & Taariikhda Dhicitaanka',
+  'Received & Stocked': 'La Guddoomay oo La Xareeyay',
+  'Variance / Shortage Alerts': 'Digniinaha Farqiga / Dhimaanta',
+  'Boono Qty vs Pharmacy Qty': 'Tirada Boonada vs Tirada Farmashiga',
+  'All Vouchers': 'Dhammaan Boonooyinka',
+  'Supplier Boono': 'Boono Shirkad',
+  'Opening Stock': 'Kaydka Hore',
+  'Variance Alerts': 'Digniinaha Farqiga',
+  'Boono / Ref': 'Lambarka Boonada',
+  'Type': 'Nooca',
+  'Supplier & Packaging': 'Shirkadda & Baakadda',
+  'Supplier & Medicines': 'Shirkadda & Dawooyinka',
+  'Qty Audit (Xabo)': 'Xisaab-xirka Tirada (Xabo)',
+  'Cost (Admin Only)': 'Qiimaha Soo Iibsiga (Admin Kaliya)',
+  'Locked Sell Value': 'Qiimaha Iibka ee Xiran',
+  'Boono Photo': 'Sawirka Boonada',
+  'View Boono': 'Eeg Boonada',
+  'No scan': 'Sawir ma leh',
+  'Register Supplier Boono (Kartoon → Box → Xabo)': 'Diiwaangeli Boono Cusub (Kartoon → Box → Xabo)',
+  'Register Opening Stock (Daawooyinkii Horay u Yaallay)': 'Diiwaangeli Kaydkii Hore (Opening Stock)',
+  'Supplier / Company Name': 'Magaca Shirkadda / Supplier-ka',
+  'Boono / Invoice Number': 'Lambarka Boonada / Invoice',
+  'Attach Boono / Invoice Photo (Optional)': 'Ku Lifaaq Sawirka Boonada (Ikhtiyaari)',
+  'Choose Image': 'Dooro Sawir',
+  'Change Photo': 'Beddel Sawirka',
+  'Add Medicine Row': 'Ku Dar Daawo Kale',
+  'Medicine Name': 'Magaca Daawada',
+  'Strength': 'Awoodda (mg/ml)',
+  'Form': 'Nooca (Form)',
+  'Packaging Mode': 'Qaabka Baakadda',
+  'Cost Price (Admin Secret)': 'Qiimaha Soo Iibsiga (Sirta Admin)',
+  'Approved Sell Price': 'Qiimaha Iibka ee Xiran',
+  'Total Stock': 'Wadarta Kaydka',
+  'Total Cost (Admin)': 'Wadarta Qiimaha Soo Iibsiga',
+  'Approved Sell Value': 'Qiimaha Iibka la Jaangooyay',
+  'Est. Gross Profit': 'Faa\'iidada la Filayo',
+  'Admin Notes (Optional)': 'Qoraalka Maamulka (Ikhtiyaari)',
+  'Save Supplier Boono & Send to Pharmacy': 'Kaydi Boonada oo U Dir Farmashiga',
+  'Save Opening Stock & Send to Pharmacy': 'Kaydi Kaydka Hore oo U Dir Farmashiga',
+  'Boono & Opening Stock Receiving': 'Xaraynta Boonada & Kaydka Hore',
+  'Receive & Stock-In': 'Guddoom oo Xaree',
+  'Confirm & Stock Into Pharmacy': 'Xaqiiji oo Ku Xaree Farmashiga',
+  'Authorized Qty': 'Tirada la Oggolaaday',
+  'Approved Selling Price 🔒': 'Qiimaha Iibka ee Xiran 🔒',
+  'Pending Receiving': 'Sugaya Xaraynta',
+  'Stocked': 'La Xareeyay',
+  'Received with Variance': 'La Guddoomay iyadoo Farqi Jiro',
+  'Pharmacy Payments & Medication Billing': 'Lacag Bixinta & Biilasha Dawooyinka',
+  'Point of Sale (POS) & Direct OTC Sales': 'Iibka Tooska ah (POS)',
+  'POS Register': 'Diiwaanka POS',
+  'Cart': 'Dambiisha',
+  'Active Cart': 'Dambiisha Firfircoon',
+  'Customers': 'Macaamiisha',
+  'Sales History': 'Taariikhda Iibka',
+  'Browse Medicines': 'Baar Dawooyinka',
+  'Clear Cart': 'Nadiifi Dambiisha',
+  'Customer Type': 'Nooca Macmiilka',
+  'Walk-in': 'Socda (Walk-in)',
+  'Registered': 'Diiwaangashan',
+  'Register New Customer': 'Diiwaangeli Macmiil Cusub',
+  'Order Summary': 'Soo Koobidda Dalabka',
+  'Total Payable': 'Wadarta la Bixinayo',
+  'Complete Sale': 'Dhammaystir Iibka',
+  'Take on Credit (Dayn)': 'Ku Qaado Dayn',
+  'Billing Queue': 'Safka Biilasha',
+  'Payments Ledger': 'Diiwaanka Lacagaha',
+  'Payment Reports': 'Warbixinnada Lacagta',
+  'Full Payment Reports': 'Warbixinnada Buuxa ee Lacagta',
+  'TOTAL INCOME': 'WADARTA DAKHLIGA',
+  "TODAY'S INCOME": 'DAKHLIGA MAANTA',
+  'THIS MONTH INCOME': 'DAKHLIGA BISHAN',
+  'LAST MONTH INCOME': 'DAKHLIGII BISHII HORE',
+  'TOTAL DEBT': 'WADARTA DEYNTA',
+  'OUTSTANDING DEBT': 'DEYNTA HARSAN',
+  'All pharmacy revenue': 'Dhammaan dakhliga farmashiga',
+  'Full month total': 'Wadarta bisha oo dhan',
+  'Total credit extended': 'Wadarta deynta la bixiyay',
+  'Prescription Billing & Approval Queue': 'Safka Biilasha & Ansixinta Warqadaha Dawada',
+  'Pharmacist reviews medication, collects payment, and completes dispensing':
+    'Farmashiyuhu wuxuu hubiyaa daawada, wuxuu qaadaa lacagta, wuxuuna dhammaystiraa bixinta',
+  'View Billing': 'Eeg Biilka',
+  'Print Rx+Lab+Rad': 'Daabac Dawo+Shaybaar+Raajo',
+  'Dispense Remaining': 'Bixi Inta Harsan',
+  'Request Reorder': 'Codso Soo Iibsi Cusub',
+  'Buy Outside': 'Banaanka Ka Soo Iibso',
+  'External Pharmacy': 'Farmashiye Dibadda ah',
+  'External Rx': 'Warqad Dibadda ah',
+
+  // =========================================================================
+  // 5. LABORATORY, RADIOLOGY, DOCTOR, NURSE & RECEPTION
+  // =========================================================================
+  'Laboratory Workstation': 'Xarunta Shaybaarka',
+  'PATHOLOGY LIS': 'NIDAAMKA SHAYBAARKA',
+  'NAAFIC SPECIALIST HOSPITAL CONTROL SYSTEM': 'NIDAAMKA MAAMULKA ISBITAALKA NAAFIC',
+  'TOTAL ORDERS': 'WADARTA DALABAADKA',
+  'PENDING ORDERS': 'DALABAADKA SUGAYA',
+  'IN-PROGRESS': 'SOCDA',
+  'COMPLETED': 'DHAMMAADAY',
+  'URGENT STAT': 'DEGDEG AH (STAT)',
+  'Total requested today': 'Wadarta la codsaday maanta',
+  'Awaiting sample': 'Sugaya muunad (Sample)',
+  'Being analyzed': 'Waa la baarayaa',
+  'Dispatched to doctor': 'Waxaa loo diray dhakhtarka',
+  'High Priority': 'Mudnaan Sare',
+  'Doctor Requested Lab Orders': 'Dalabaadka Shaybaarka ee Dhakhtarka',
+  'Live diagnostic pathology queue & result verification workflow': 'Safka baaritaanka shaybaarka & hubinta natiijooyinka',
+  'PATIENT NAME': 'MAGACA BUKAANKA',
+  'ORDERING DOCTOR': 'DHAKHTARKA CODSADAY',
+  'TESTS ORDERED': 'BAARITAANNADA LA CODSADAY',
+  'URGENCY': 'DEGDEGGA',
+  'Ready for Testing': 'Diyaar u ah Baaritaan',
+  'Investigate & Test': 'Baar oo Geli Natiijada',
+  'Completed & Returned': 'Dhammaaday oo La Celiyay',
+  'Enter Results': 'Geli Natiijooyinka',
+  'Normal': 'Caadi',
+  'Urgent': 'Degdeg',
+  'Doctor Dashboard': 'Bogga Dhakhtarka',
+  'Reception Synced': 'La Xiran Qaabilaadda',
+  'All Prescriptions': 'Dhammaan Warqadaha Dawada',
+  'Long-term (30+ Days)': 'Muddo Dheer (30+ Maalmood)',
+  'Short-term (≤7 Days)': 'Muddo Gaaban (≤7 Maalmood)',
+  'Total medications prescribed': 'Wadarta daawooyinka la qoray',
+  'Chronic care & daily treatments': 'Daawaynta joogtada ah',
+  'Acute & antibiotic courses': 'Daawaynta degdegga ah & antibiyootikada',
+  'PATIENT DETAILS': 'FAAHFAAHINTA BUKAANKA',
+  'MEDICATION & REGIMEN': 'DAAWADA & ISTICMAALKA',
+  'View Medication': 'Eeg Daawada',
   'My Booking Availability': 'Waqtiyada Ballanta Online-ka',
   'My Online Availability': 'Waqtiyadayda Online-ka',
   'Online Booking Availability': 'Waqtiyada Ballanta Online-ka',
@@ -130,8 +488,12 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Afternoon': 'Galab',
   'Clear': 'Nadiifi',
   'Add Time': 'Ku Dar Waqti',
+  'Edit Profile': 'Wax Ka Beddel Profile-ka',
+  'Change Password': 'Beddel Furaha Sirta ah',
 
-  // Common Buttons & Actions
+  // =========================================================================
+  // 6. COMMON BUTTONS, STATUSES, HEADERS & METRICS
+  // =========================================================================
   'Save': 'Kaydi',
   'Save Changes': 'Kaydi Isbeddelka',
   'Cancel': 'Jooji',
@@ -149,7 +511,6 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Filter': 'Kala Shaandhee',
   'Refresh': 'Cusbooneysii',
   'Submit': 'Dir',
-  'Confirm': 'Xaqiiji',
   'Approve': 'Ansixi',
   'Reject': 'Diid',
   'Complete': 'Dhammaystir',
@@ -161,7 +522,6 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Pay Now': 'Bixi Hadda',
   'Collect Payment': 'Qaado Lacagta',
   'Share via WhatsApp': 'Ku Dir WhatsApp',
-  'WhatsApp': 'WhatsApp',
   'Start Consultation': 'Bilow Baaritaanka',
   'Start Consultation Now': 'Bilow Baaritaanka Hadda',
   'Send to Lab': 'U Dir Shaybaarka',
@@ -170,12 +530,11 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Back': 'Dib u Noqo',
   'Next': 'Xiga',
   'Previous': 'Hore',
+  'Prev': 'Hore',
   'All': 'Dhamaan',
   'Today': 'Maanta',
   'This Week': 'Usbuucan',
   'This Month': 'Bishan',
-
-  // Statuses & Labels
   'Active': 'Shaqaynaya',
   'Inactive': 'Xiran',
   'Pending': 'Sugaya',
@@ -205,8 +564,6 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Fixed': 'Go\'an',
   'Male': 'Lab',
   'Female': 'Dheddig',
-
-  // Dashboard Metrics & Table Headers
   'Total Patients': 'Wadarta Bukaannada',
   'Today Registered': 'Maanta la Diiwaangeliyay',
   'Total Registered': 'Wadarta la Diiwaangeliyay',
@@ -217,6 +574,7 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Remaining Balance': 'Lacagta Harsan',
   'Payment Method': 'Habka Lacag Bixinta',
   'Cash Payment': 'Lacag Caddaan ah (Cash)',
+  'Cash': 'Caddaan (Cash)',
   'Patient Name': 'Magaca Bukaanka',
   'Patient ID': 'Lambarka Bukaanka',
   'Doctor': 'Dhakhtar',
@@ -224,6 +582,7 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Date': 'Taariikhda',
   'Time': 'Waqtiga',
   'Status': 'Xaaladda',
+  'Action': 'Hawl',
   'Actions': 'Hawlaha',
   'Quick Action': 'Tallaabo Degdeg ah',
   'Amount': 'Lacagta',
@@ -240,16 +599,23 @@ export const EN_TO_SO_EXACT: Record<string, string> = {
   'Gender': 'Jinsiga',
   'Address': 'Cinwaanka',
   'Reception Dashboard': 'Bogga Qaabilaadda (Reception)',
-  'Doctor Dashboard': 'Bogga Dhakhtarka',
   'Admin Dashboard': 'Bogga Maamulka (Admin)',
   'Pharmacy Dashboard': 'Bogga Farmashiga',
   'Laboratory Dashboard': 'Bogga Shaybaarka',
   'Radiology Dashboard': 'Bogga Raajada',
   'Nursing Dashboard': 'Bogga Kalkaalisada',
   'Prescription Payment & Partial Dispensing': 'Lacag Bixinta & Qayb-u-Bixinta Dawada',
-  'Dispense Now:': 'Bixi Hadda:',
+  'Dispense Now': 'Bixi Hadda',
   'Payment Amount Received ($)': 'Lacagta la Helay ($)',
-  'Quick Select:': 'Doorasho Degdeg ah:',
+  'Quick Select': 'Doorasho Degdeg ah',
+
+  // Common Search Placeholders
+  'Search patient, ID, doctor...': 'Raadi bukaan, lambar, dhakhtar...',
+  'Search patient, drug, dosage...': 'Raadi bukaan, dawo, qiyaas...',
+  'Search RX, patient, med...': 'Raadi warqad dawo, bukaan, dawo...',
+  'Search Boono #, supplier, medicine...': 'Raadi Boono #, shirkad, dawo...',
+  'Search Boono #, medicine...': 'Raadi Boono #, dawo...',
+  'Filter tests by name (e.g. CBC, ESR, RBS, Thyroid, LFT, Stool)...': 'Raadi baaritaan (tusaale: CBC, ESR, RBS, Stool)...',
 }
 
 // Case-insensitive lookup map built once
@@ -258,19 +624,101 @@ for (const [en, so] of Object.entries(EN_TO_SO_EXACT)) {
   LOWER_MAP.set(en.trim().toLowerCase(), so)
 }
 
+function lookupDirect(text: string): string | null {
+  const exact = EN_TO_SO_EXACT[text]
+  if (exact) return exact
+  return LOWER_MAP.get(text.toLowerCase()) || null
+}
+
+// Dynamic template patterns for strings with live numbers/names
+const DYNAMIC_PATTERNS: Array<{ regex: RegExp; replace: (...args: string[]) => string }> = [
+  {
+    regex: /^Showing\s+(\d+)\s+to\s+(\d+)\s+of\s+(\d+)\s+(.+)$/i,
+    replace: (_m, a, b, c, rest) => `Waxaa muuqda ${a} ilaa ${b} oo ka mid ah ${c} ${lookupDirect(rest) || rest}`,
+  },
+  {
+    regex: /^(\d+)\s+Total Listed$/i,
+    replace: (_m, n) => `${n} Wadarta Liiska`,
+  },
+  {
+    regex: /^(\d+)\s+debt customers$/i,
+    replace: (_m, n) => `${n} macaamiil oo deyn leh`,
+  },
+  {
+    regex: /^Issued today by (.+)$/i,
+    replace: (_m, doc) => `Maanta waxaa qoray ${doc}`,
+  },
+  {
+    regex: /^Booking ON \((\d+)\)$/i,
+    replace: (_m, n) => `Ballan Furan (${n})`,
+  },
+  {
+    regex: /^Booking OFF$/i,
+    replace: () => `Ballan Xiran`,
+  },
+  {
+    regex: /^Automatically locked to (.+)'s department$/i,
+    replace: (_m, doc) => `Si toos ah ugu xiran qaybta ${doc}`,
+  },
+  {
+    regex: /^Jump anywhere in (.+) Portal\.\.\.$/i,
+    replace: (_m, portal) => `U bood meel kasta oo ka mid ah ${portal}...`,
+  },
+]
+
 export function translateTextToSomali(raw: string): string | null {
   if (!raw) return null
   const trimmed = raw.trim()
-  if (!trimmed || trimmed.length > 140) return null
-  // Exact match
-  const exact = EN_TO_SO_EXACT[trimmed]
-  if (exact) {
-    return raw.replace(trimmed, exact)
+  if (!trimmed || trimmed.length > 480) return null
+  // Skip pure numbers, currency, URLs, emails, and IDs like RX-10027
+  if (/^[\d$€£%.,:/+\-\s()]+$/.test(trimmed)) return null
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return null
+  if (/^(RX|PAT|INV|BAT|BOONO|OPENING|LAB|RAD|APT)-[\w-]+$/i.test(trimmed)) return null
+
+  // LAYER 1: Direct exact / case-insensitive lookup
+  const direct = lookupDirect(trimmed)
+  if (direct) {
+    return raw.replace(trimmed, direct)
   }
-  // Case-insensitive match
-  const ci = LOWER_MAP.get(trimmed.toLowerCase())
-  if (ci) {
-    return raw.replace(trimmed, ci)
+
+  // LAYER 2A: Dynamic templates (e.g. "Showing 1 to 3 of 3 Prescriptions")
+  for (const pat of DYNAMIC_PATTERNS) {
+    if (pat.regex.test(trimmed)) {
+      const replaced = trimmed.replace(pat.regex, pat.replace)
+      if (replaced !== trimmed) return raw.replace(trimmed, replaced)
+    }
   }
+
+  // LAYER 2B: Preserve leading symbols ("+ ", "✓ ", "← ") and trailing counts/punctuation (" (12)", " *", ":", " →")
+  const affixMatch = trimmed.match(/^([+✓•←→\-]\s+)?(.+?)(\s*\(\d+\)|\s*\*|:|\s*→|\s*←)?$/)
+  if (affixMatch) {
+    const [, prefix = '', core = '', suffix = ''] = affixMatch
+    if (core && (prefix || suffix)) {
+      const coreTrans = lookupDirect(core.trim())
+      if (coreTrans) {
+        return raw.replace(trimmed, `${prefix}${coreTrans}${suffix}`)
+      }
+    }
+  }
+
+  // LAYER 3: Compound strings joined by " • " or " | "
+  for (const sep of [' • ', ' | ']) {
+    if (trimmed.includes(sep)) {
+      const parts = trimmed.split(sep)
+      let changed = false
+      const translatedParts = parts.map((p) => {
+        const t = translateTextToSomali(p)
+        if (t && t.trim() !== p.trim()) {
+          changed = true
+          return t.trim()
+        }
+        return p
+      })
+      if (changed) {
+        return raw.replace(trimmed, translatedParts.join(sep))
+      }
+    }
+  }
+
   return null
 }

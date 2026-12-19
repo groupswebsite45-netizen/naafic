@@ -3,6 +3,7 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireAuth } from '@/lib/auth'
 import { computeInpatientClearance } from '@/lib/inpatientClearance'
 
 export async function GET(
@@ -10,6 +11,7 @@ export async function GET(
   { params }: { params: { id: string } }
 ) {
   try {
+    await requireAuth(req)
     const id = params.id
     const admission = await prisma.admission.findFirst({
       where: {
@@ -26,6 +28,7 @@ export async function GET(
 
     return NextResponse.json(admission)
   } catch (err: any) {
+    if (err instanceof Response) return err
     return NextResponse.json({ detail: err.message || 'Server error' }, { status: 500 })
   }
 }
@@ -35,6 +38,7 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
+    await requireAuth(req)
     const id = params.id
     const body = await req.json()
 
@@ -104,7 +108,7 @@ export async function PATCH(
         if (existing.patient_id) {
           orConditions.push({ patient_id: existing.patient_id })
         }
-        const targetWard = existing.ward || undefined
+        const targetWard = existing.ward_name || (existing as any).ward || undefined
         if (existing.bed_no && targetWard) {
           orConditions.push({ bed_no: existing.bed_no, ward_name: targetWard })
         }

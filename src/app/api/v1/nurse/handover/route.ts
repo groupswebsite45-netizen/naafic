@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const wardName = searchParams.get('ward')
     const shift = searchParams.get('shift')
@@ -22,6 +24,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(handovers)
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching handovers:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch handovers' }, { status: 500 })
   }
@@ -29,6 +32,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       ward_name,
@@ -79,6 +83,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(handover, { status: 201 })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error creating handover:', err)
     return NextResponse.json({ detail: err.message || 'Failed to create handover' }, { status: 500 })
   }
@@ -86,6 +91,7 @@ export async function POST(req: Request) {
 
 export async function PATCH(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const { id, to_nurse_id, to_nurse_name } = body
 
@@ -116,6 +122,7 @@ export async function PATCH(req: Request) {
 
     return NextResponse.json(updated)
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error acknowledging handover:', err)
     return NextResponse.json({ detail: err.message || 'Failed to acknowledge handover' }, { status: 500 })
   }

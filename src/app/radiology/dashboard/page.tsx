@@ -27,7 +27,6 @@ import {
   AlertTriangle,
   MessageSquare,
   LogOut,
-  Menu,
   X,
   Search,
   PanelLeftClose,
@@ -937,37 +936,29 @@ export default function RadiologyDashboardPage() {
             }}
             className="sticky top-0 z-40 w-full border-b border-white/15 text-white px-3 sm:px-5 lg:px-7 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3 shadow-[0_10px_30px_-14px_rgba(6,27,58,0.65)] shrink-0"
           >
-            {/* Left Header: Mobile Menu Toggle & Title */}
+            {/* Left Header: Title */}
             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
-              <button
-                onClick={() => setSidebarOpen(!sidebarOpen)}
-                aria-label="Toggle Navigation"
-                className="lg:hidden p-2 rounded-xl bg-white/10 hover:bg-[#F50078] text-white border border-white/15 transition-colors shrink-0 cursor-pointer active:scale-95"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h1 className="text-sm sm:text-base lg:text-lg font-black text-white tracking-tight leading-tight truncate">
-                    Radiology &amp; Diagnostic Imaging
+              <div className="min-w-0 shrink-0 max-w-[240px] xl:max-w-[300px]">
+                <div className="flex items-center gap-2 flex-nowrap">
+                  <h1 className="text-sm sm:text-base lg:text-lg font-black text-white tracking-tight leading-tight whitespace-nowrap truncate">
+                    Radiology &amp; Imaging
                   </h1>
                   <span
                     style={{ background: 'linear-gradient(90deg, #F50078 0%, #FF2A92 100%)' }}
-                    className="hidden sm:inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white shadow-sm shrink-0"
+                    className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider text-white shadow-sm shrink-0"
                   >
                     <Radio className="w-3 h-3" />
                     RADIOLOGY
                   </span>
                 </div>
-                <p className="hidden sm:block text-[11px] font-semibold text-white/65 mt-0.5 truncate tracking-wide">
-                  NAAFIC SPECIALIST HOSPITAL • Digital Radiology &amp; PACS Console
+                <p className="hidden lg:block text-[11px] font-semibold text-white/65 mt-0.5 whitespace-nowrap truncate tracking-wide">
+                  NAAFIC Digital Radiology &amp; PACS Console
                 </p>
               </div>
 
               {/* Center Search Bar (Tablet & Desktop) */}
-              <div className="hidden md:flex items-center ml-2 lg:ml-4">
-                <div className="relative w-60 lg:w-72 xl:w-80">
+              <div className="hidden md:flex items-center ml-2 lg:ml-3 flex-1 max-w-[240px] xl:max-w-[280px]">
+                <div className="relative w-full">
                   <Search className="w-4 h-4 text-[#F50078] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     value={searchQuery}
@@ -1001,16 +992,16 @@ export default function RadiologyDashboardPage() {
               </button>
 
               {/* Realtime Status Pulse */}
-              <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] font-bold text-white shadow-xs">
+              <div className="hidden 2xl:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 text-[11px] font-bold text-white shadow-xs whitespace-nowrap">
                 <span className="relative flex h-2 w-2">
                   <span className={`absolute inline-flex h-full w-full rounded-full bg-[#F50078] opacity-75 ${syncPulse ? 'scale-125' : 'animate-ping'}`} />
                   <span className="relative inline-flex rounded-full h-2 w-2 bg-[#FF2A92]" />
                 </span>
-                <span>PACS Link Active (&lt; 1s Realtime)</span>
+                <span>PACS Live</span>
               </div>
 
               {/* Live Clock / Date Display */}
-              <div className="hidden lg:flex items-center gap-2 text-xs text-white/90 font-semibold px-3 py-1.5 rounded-xl bg-white/10 border border-white/15">
+              <div className="hidden xl:flex items-center gap-2 text-xs text-white/90 font-semibold px-3 py-1.5 rounded-xl bg-white/10 border border-white/15 whitespace-nowrap">
                 <Clock className="w-3.5 h-3.5 text-[#FF2A92] shrink-0" />
                 <span>{currentTimeString} • {currentDateString}</span>
               </div>

@@ -111,7 +111,7 @@ function AdminNursingContent() {
       const p = adm.patient || {}
       return {
         id: adm.id,
-        patient_id: p.patient_id || adm.patient_id || `PAT-${adm.id}`,
+        patient_id: p.patient_id || adm.patient_id || String(adm.id),
         full_name: p.full_name || adm.patient_name || 'Inpatient',
         age: p.age ?? adm.age ?? '--',
         gender: p.gender || adm.gender || '--',

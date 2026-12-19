@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const wardName = searchParams.get('ward')
     const status = searchParams.get('status')
@@ -95,9 +97,12 @@ export async function GET(req: Request) {
       // Determine real-time clinical status
       let clinicalStatus = 'Stable'
       if (v) {
-        if (v.status === 'CRITICAL' || (v.spo2 && parseInt(v.spo2) < 90) || (v.temperature && parseFloat(v.temperature) > 102.5)) {
+        const tempNum = v.temperature ? parseFloat(String(v.temperature)) : NaN
+        const isCritTemp = !isNaN(tempNum) && ((tempNum <= 45 && tempNum >= 39.2) || (tempNum > 45 && tempNum > 102.5))
+        const isAbnTemp = !isNaN(tempNum) && ((tempNum <= 45 && tempNum >= 38.0) || (tempNum > 45 && tempNum > 100.4))
+        if (v.status === 'CRITICAL' || (v.spo2 && parseInt(v.spo2) < 90) || isCritTemp) {
           clinicalStatus = 'Critical'
-        } else if (v.status === 'ABNORMAL' || (v.spo2 && parseInt(v.spo2) < 94) || (v.temperature && parseFloat(v.temperature) > 100.4)) {
+        } else if (v.status === 'ABNORMAL' || (v.spo2 && parseInt(v.spo2) < 94) || isAbnTemp) {
           clinicalStatus = 'Abnormal'
         } else if (taskCountMap[adm.patient_id] > 0 || activeIvMap[adm.patient_id]) {
           clinicalStatus = 'Monitoring'
@@ -111,10 +116,10 @@ export async function GET(req: Request) {
         admission_id: adm.admission_id,
         patient_id: adm.patient_id,
         patient_name: adm.patient_name,
-        age: demo.age || 35,
-        gender: demo.gender || 'Female',
+        age: demo.age ?? null,
+        gender: demo.gender || 'Unknown',
         blood_group: demo.blood_group || 'Unknown',
-        allergies: demo.allergies || 'No known allergies (NKDA)',
+        allergies: demo.allergies || 'Not Recorded',
         ward_name: adm.ward_name,
         bed_no: adm.bed_no,
         attending_doctor: adm.attending_doctor,
@@ -137,6 +142,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(filtered)
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching nurse patients:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch patients' }, { status: 500 })
   }

@@ -99,7 +99,6 @@ import {
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
-  Menu,
   ChevronRight
 } from 'lucide-react'
 import {
@@ -1465,7 +1464,7 @@ export default function DoctorDashboardPage() {
         id: q.id,
         token: (q as any).queue_number || q.token || `#${q.id}`,
         patientName: pName || patProfile?.name || patProfile?.full_name || 'Patient',
-        patientId: pId || (patProfile ? (patProfile.patientId || patProfile.patient_id || `P-${patProfile.id}`) : `NH-${q.id}`),
+        patientId: pId || (patProfile ? (patProfile.patientId || patProfile.patient_id || String(patProfile.id)) : String(q.id)),
         gender: patProfile?.gender || 'Male',
         age: patProfile?.age || (patProfile as any)?.age_years || '35',
         phone: patProfile?.phone || 'N/A',
@@ -1674,7 +1673,7 @@ export default function DoctorDashboardPage() {
       if (!patientMap.has(key)) {
         patientMap.set(key, {
           key,
-          patient_id: pId || `PT-${l.id}`,
+          patient_id: pId || String(l.id),
           patient_name: pName,
           doctor_name: l.doctor_name || l.doctorName || doctorName || 'Attending Doctor',
           requested_date: l.requested_date || l.requestedDate || (l.created_at ? new Date(l.created_at).toLocaleDateString() : 'Today'),
@@ -1700,7 +1699,7 @@ export default function DoctorDashboardPage() {
       if (!patientMap.has(key)) {
         patientMap.set(key, {
           key,
-          patient_id: pId || `PT-${r.id}`,
+          patient_id: pId || String(r.id),
           patient_name: pName,
           doctor_name: r.doctor_name || r.doctorName || doctorName || 'Attending Doctor',
           requested_date: r.requested_date || r.requestedDate || (r.created_at ? new Date(r.created_at).toLocaleDateString() : 'Today'),
@@ -2047,7 +2046,7 @@ export default function DoctorDashboardPage() {
     }
 
     const patName = rx.patient_name || rx.patientName || 'Unknown Patient'
-    const patId = rx.patient_id || rx.patientId || `PT-${rx.id}`
+    const patId = rx.patient_id || rx.patientId || String(rx.id)
     const doc = rx.doctor_name || rx.doctorName || doctorName || 'Attending Doctor'
     const rxId = rx.prescription_id || `RX-${rx.id}`
     const isPaid = (rx.payment_status || '').toUpperCase() === 'PAID' || rx.reception_verified || rx.reception_stamped
@@ -2385,7 +2384,7 @@ export default function DoctorDashboardPage() {
         doctorName: doctorName || 'Attending Doctor',
         tokenNo: item.tokenNo || item.token_no || item.token || `A-${item.id}`,
         patientName: item.patientName || item.patient_name || 'Patient',
-        patientId: item.patientId || item.patient_id || `P-${item.id}`,
+        patientId: item.patientId || item.patient_id || String(item.id),
         room: (docProfileForm as any)?.office_room || 'Consultation Room 101'
       })
       broadcastRealtimeEvent({
@@ -3000,7 +2999,7 @@ export default function DoctorDashboardPage() {
   const handleSendLabRequest = async () => {
     if (!consultationPatient) return
     const pName = consultationPatient.patientName || consultationPatient.patient_name || consultationPatient.name || 'Patient'
-    const pId = consultationPatient.patientId || consultationPatient.patient_id || `P-${consultationPatient.id || '0001'}`
+    const pId = consultationPatient.patientId || consultationPatient.patient_id || String(consultationPatient.id || '1')
     const tNames = consultationForm.labTestNames.trim()
     const labNameRes = validateNonNumericText(tNames, 'Laboratory test names', 2, 400, true)
     if (!labNameRes.valid) {
@@ -3117,7 +3116,7 @@ export default function DoctorDashboardPage() {
   const handleSendRadiologyRequest = async () => {
     if (!consultationPatient) return
     const pName = consultationPatient.patientName || consultationPatient.patient_name || consultationPatient.name || 'Patient'
-    const pId = consultationPatient.patientId || consultationPatient.patient_id || `P-${consultationPatient.id || '0001'}`
+    const pId = consultationPatient.patientId || consultationPatient.patient_id || String(consultationPatient.id || '1')
 
     const mods = consultationForm.radiologyModalities || []
     if (mods.length === 0 && !consultationForm.radiologyScanType && (!consultationForm.radiologyScanTypes || consultationForm.radiologyScanTypes.length === 0)) {
@@ -4806,17 +4805,8 @@ export default function DoctorDashboardPage() {
               className="pointer-events-none absolute bottom-0 inset-x-0 h-[1.5px] bg-gradient-to-r from-transparent via-[#F50078]/70 to-transparent"
             />
 
-            {/* Left Header: Mobile Toggle, Desktop Collapse Toggle, Title & Search */}
+            {/* Left Header: Desktop Collapse Toggle, Title & Search */}
             <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => setSidebarOpen(!sidebarOpen)}
-                aria-label="Toggle Navigation"
-                className="lg:hidden w-[40px] h-[40px] min-w-[40px] rounded-xl bg-white/10 text-white hover:bg-[#F50078] border border-white/15 transition-colors shrink-0 flex items-center justify-center cursor-pointer active:scale-95"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-
               <button
                 type="button"
                 onClick={toggleSidebarCollapsed}
@@ -6447,12 +6437,11 @@ export default function DoctorDashboardPage() {
               const pid = String(viewPatient.patient_id || viewPatient.patientId || viewPatient.id || '')
               const pName = (viewPatient.name || viewPatient.full_name || '').trim().toLowerCase()
 
-              // Clean formatted Hospital Patient ID
-              const formattedPatientId = viewPatient.patientId || viewPatient.patient_id 
-                ? (String(viewPatient.patientId || viewPatient.patient_id).startsWith('PID') 
-                    ? String(viewPatient.patientId || viewPatient.patient_id) 
-                    : `PID-${String(viewPatient.patientId || viewPatient.patient_id).padStart(4, '0')}`)
-                : (viewPatient.id ? `PID-${String(viewPatient.id).padStart(4, '0')}` : '—')
+              // Clean sequential Hospital Patient ID (1, 2, 3, 4...)
+              const rawDisplayPid = String(viewPatient.patientId || viewPatient.patient_id || viewPatient.id || '').trim()
+              const formattedPatientId = rawDisplayPid
+                ? rawDisplayPid.replace(/^(PAT-APT-|PID-|PAT-|PT-|NH-|P-|#)/i, '').replace(/^0+(?=\d)/, '') || rawDisplayPid
+                : '—'
 
               // Match active queue visit
               const matchedVisit = waitingQueue.find(q => 
@@ -8313,8 +8302,7 @@ export default function DoctorDashboardPage() {
                           <th className="py-2.5 px-2.5 sm:px-4">Patient Details</th>
                           <th className="py-2.5 px-4 hidden md:table-cell">Doctor</th>
                           <th className="py-2.5 px-4 hidden md:table-cell">Medication &amp; Regimen</th>
-                          <th className="py-2.5 px-4 hidden md:table-cell">Payments</th>
-                          <th className="py-2.5 px-2.5 sm:px-4 text-right">Status</th>
+                          <th className="py-2.5 px-2.5 sm:px-4 text-right">Status &amp; Print</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 font-medium">
@@ -8323,8 +8311,7 @@ export default function DoctorDashboardPage() {
                           const pid = pres.patient_id || pres.patientId || `#${pres.id}`
                           const initials = name.trim().split(' ').slice(0, 2).map((w: string) => w[0]).join('').toUpperCase()
                           const isExternal = (pres.payment_status || '').toUpperCase().includes('EXTERNAL') || (pres.dispense_status || '').toUpperCase() === 'EXTERNAL_PHARMACY' || (pres.status || '').toUpperCase().includes('EXTERNAL')
-                          const isPaid = !isExternal && ((pres.payment_status || '').toUpperCase() === 'PAID')
-                          const isCompleted = isExternal || pres.status === 'DISPENSED' || pres.status === 'COMPLETED' || pres.status === 'Completed' || pres.status === 'Medication Completed'
+                          const isCompleted = pres.status === 'DISPENSED' || pres.status === 'COMPLETED' || pres.status === 'Completed' || pres.status === 'Medication Completed'
 
                           return (
                             <tr key={pres.id} className="hover:bg-sky-50/30 transition-colors">
@@ -8355,23 +8342,6 @@ export default function DoctorDashboardPage() {
                                   <span>View Medication</span>
                                 </button>
                               </td>
-                              <td className="py-3.5 px-4 hidden md:table-cell">
-                                {isExternal ? (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
-                                    <span>External Pharmacy ($0)</span>
-                                  </span>
-                                ) : isPaid ? (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
-                                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                    <span>Paid</span>
-                                  </span>
-                                ) : (
-                                  <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1 animate-pulse">
-                                    <Clock className="w-3 h-3 text-amber-600" />
-                                    <span>Pending Payment</span>
-                                  </span>
-                                )}
-                              </td>
                               <td className="py-2 sm:py-3 px-2.5 sm:px-4 text-right whitespace-nowrap">
                                 <div className="flex items-center justify-end gap-1.5 flex-wrap">
                                   <button
@@ -8388,53 +8358,6 @@ export default function DoctorDashboardPage() {
                                   >
                                     <span>🖨️ Print Rx+Lab+Rad</span>
                                   </button>
-                                  {!isPaid && !isCompleted && !isExternal && (
-                                    <button
-                                      type="button"
-                                      onClick={async () => {
-                                        const ok = await dialog.confirm(
-                                          'Buy Outside (External Pharmacy)',
-                                          `Allow ${name} to buy this medication at an external pharmacy ($0 hospital pharmacy fee) and print their Prescription + Lab + Radiology packet?`
-                                        )
-                                        if (!ok) return
-                                        try {
-                                          const token = typeof window !== 'undefined' ? getTabToken() : null
-                                          const res = await fetch(`/api/v1/prescriptions/${pres.id}/external`, {
-                                            method: 'POST',
-                                            headers: {
-                                              'Content-Type': 'application/json',
-                                              ...(token ? { Authorization: `Bearer ${token}` } : {})
-                                            },
-                                            body: JSON.stringify({
-                                              reason: 'Patient opted to buy medication at an external pharmacy directly from Doctor workstation ($0 hospital pharmacy fee)'
-                                            })
-                                          })
-                                          const d = await res.json()
-                                          if (!res.ok) {
-                                            alert(d.detail || 'Failed to mark external pharmacy')
-                                            return
-                                          }
-                                          const upd = d.prescription || pres
-                                          setPrescriptionsList(prev => prev.map(x => x.id === upd.id ? { ...x, ...upd } : x))
-                                          setToastMessage(`✓ Authorized External Pharmacy ($0) for ${name} — Printing Rx + Lab + Radiology...`)
-                                          setTimeout(() => setToastMessage(''), 5000)
-                                          await fetchAndPrintPatientTakeHomePacket({
-                                            patientId: pid,
-                                            patientName: name,
-                                            prescriptionId: upd.id,
-                                            isExternalPharmacy: true,
-                                            fallbackRx: upd
-                                          })
-                                        } catch (err: any) {
-                                          alert(err?.message || 'Error authorizing external pharmacy')
-                                        }
-                                      }}
-                                      className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-[10px] shadow-2xs cursor-pointer inline-flex items-center gap-1"
-                                      title="Allow patient to buy outside without paying hospital pharmacy"
-                                    >
-                                      <span>Buy Outside ($0)</span>
-                                    </button>
-                                  )}
                                   {isExternal ? (
                                     <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-indigo-50 text-indigo-700 border border-indigo-200 inline-flex items-center gap-1">
                                       External Rx
@@ -8442,12 +8365,12 @@ export default function DoctorDashboardPage() {
                                   ) : isCompleted ? (
                                     <span className="px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 inline-flex items-center gap-1">
                                       <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                                      <span>Completed</span>
+                                      <span>Dispensed</span>
                                     </span>
                                   ) : (
-                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-300 inline-flex items-center gap-1">
-                                      <Clock className="w-3 h-3 text-amber-600" />
-                                      <span>Awaiting Payment</span>
+                                    <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-sky-50 text-sky-800 border border-sky-200 inline-flex items-center gap-1">
+                                      <CheckCircle2 className="w-3 h-3 text-sky-600" />
+                                      <span>Prescribed</span>
                                     </span>
                                   )}
                                 </div>
@@ -8457,7 +8380,7 @@ export default function DoctorDashboardPage() {
                         })}
                         {filteredPrescriptions.length === 0 && (
                           <tr>
-                            <td colSpan={6} className="text-center py-12 text-slate-400 font-medium">
+                            <td colSpan={5} className="text-center py-12 text-slate-400 font-medium">
                               <div className="flex flex-col items-center gap-3">
                                 <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-slate-100 to-rose-50 border border-rose-100 flex items-center justify-center text-rose-500 shadow-sm">
                                   <ClipboardList className="w-6 h-6 text-rose-400" />
@@ -13042,7 +12965,7 @@ export default function DoctorDashboardPage() {
         {viewPrescriptionModal && (() => {
           const pres = viewPrescriptionModal
           const patName = pres.patient_name || pres.patientName || 'Unknown Patient'
-          const patId = pres.patient_id || pres.patientId || `PT-${pres.id}`
+          const patId = pres.patient_id || pres.patientId || String(pres.id)
           const matchedPat = patientsList.find(p => (p.patient_id && p.patient_id === patId) || (p.id && String(p.id) === patId) || (p.full_name && p.full_name.toLowerCase() === patName.toLowerCase()))
           const matchedNote = medicalNotesList.find(n => (n.patient_id && n.patient_id === patId) || (n.patient_name && n.patient_name.toLowerCase() === patName.toLowerCase()))
 

@@ -57,7 +57,7 @@ export async function GET(req: Request) {
     const admissionByBed = new Map<string, any>()
     for (const adm of activeAdmissions) {
       if (adm.bed_no) {
-        const wKey = (adm.ward || '').trim().toLowerCase()
+        const wKey = (adm.ward_name || (adm as any).ward || '').trim().toLowerCase()
         const bKey = adm.bed_no.trim().toLowerCase()
         admissionByBed.set(`${wKey}::${bKey}`, adm)
       }
@@ -208,8 +208,10 @@ export async function GET(req: Request) {
         }
       }
 
+      const normalizedBedStatus = String(b.status || 'AVAILABLE').trim().toUpperCase()
       const enrichedBed = {
         ...b,
+        status: normalizedBedStatus,
         ward_name: wardName,
         room_no: roomNo,
         daily_rate: bedDailyRate,
@@ -245,10 +247,10 @@ export async function GET(req: Request) {
         }
 
         const totalB = r.beds.length
-        const availB = r.beds.filter(b => b.status === 'AVAILABLE').length
-        const occB = r.beds.filter(b => b.status === 'OCCUPIED').length
-        const maintB = r.beds.filter(b => b.status === 'MAINTENANCE').length
-        const resB = r.beds.filter(b => b.status === 'RESERVED').length
+        const availB = r.beds.filter(b => String(b.status || '').toUpperCase() === 'AVAILABLE').length
+        const occB = r.beds.filter(b => String(b.status || '').toUpperCase() === 'OCCUPIED').length
+        const maintB = r.beds.filter(b => String(b.status || '').toUpperCase() === 'MAINTENANCE').length
+        const resB = r.beds.filter(b => String(b.status || '').toUpperCase() === 'RESERVED').length
         const roomCap = r.capacity || totalB || 4
 
         const isRoomFull = (occB >= roomCap) || (availB === 0 && totalB > 0)
@@ -283,10 +285,10 @@ export async function GET(req: Request) {
       // Ward-level aggregates
       const allWardBeds = roomsArray.flatMap(r => r.beds)
       const totalB = allWardBeds.length
-      const availB = allWardBeds.filter(b => b.status === 'AVAILABLE').length
-      const occB = allWardBeds.filter(b => b.status === 'OCCUPIED').length
-      const maintB = allWardBeds.filter(b => b.status === 'MAINTENANCE').length
-      const resB = allWardBeds.filter(b => b.status === 'RESERVED').length
+      const availB = allWardBeds.filter(b => String(b.status || '').toUpperCase() === 'AVAILABLE').length
+      const occB = allWardBeds.filter(b => String(b.status || '').toUpperCase() === 'OCCUPIED').length
+      const maintB = allWardBeds.filter(b => String(b.status || '').toUpperCase() === 'MAINTENANCE').length
+      const resB = allWardBeds.filter(b => String(b.status || '').toUpperCase() === 'RESERVED').length
 
       return {
         id: w.id,

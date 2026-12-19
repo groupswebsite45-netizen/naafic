@@ -6,11 +6,13 @@ import GlobalCallOverlay from '@/components/calling/GlobalCallOverlay'
 import { ModalProvider } from '@/components/ui/ModalProvider'
 import UITextProtectionProvider from '@/components/ui/UITextProtectionProvider'
 import GlobalLanguageProvider from '@/components/ui/GlobalLanguageProvider'
+import PortalMotionProvider from '@/components/ui/PortalMotionProvider'
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
+  viewportFit: 'cover',
   interactiveWidget: 'resizes-content',
 }
 
@@ -51,6 +53,7 @@ export default function RootLayout({
             <AuthProvider>
               <CallProvider>
                 <ModalProvider>
+                  <PortalMotionProvider />
                   {children}
                   <GlobalCallOverlay />
                 </ModalProvider>

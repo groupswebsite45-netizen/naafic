@@ -1,6 +1,6 @@
 'use client'
 
-import React from 'react'
+import React, { useEffect, useState } from 'react'
 import {
   ArrowRight,
   CalendarCheck,
@@ -22,6 +22,25 @@ interface PublicHeroProps {
   onExploreServices: () => void
 }
 
+function AnimatedStatNumber({ target, suffix = '' }: { target: number; suffix?: string }) {
+  const [val, setVal] = useState(0)
+  useEffect(() => {
+    let raf = 0
+    const duration = 900
+    const start = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / duration)
+      // Slow-out exponential easing
+      const eased = 1 - Math.pow(1 - t, 3)
+      setVal(Math.round(eased * target))
+      if (t < 1) raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [target])
+  return <>{val}{suffix}</>
+}
+
 export default function PublicHero({
   data,
   onBookClick,
@@ -29,21 +48,29 @@ export default function PublicHero({
 }: PublicHeroProps) {
   const trustStats = [
     {
-      value: `${data.stats.wardBedsCount || 44}+`,
+      num: data.stats.wardBedsCount || 45,
+      suffix: '+',
+      value: `${data.stats.wardBedsCount || 45}+`,
       label: 'Inpatient Beds',
       Icon: BedDouble,
     },
     {
-      value: `${data.stats.labTestsCount || 18}+`,
+      num: data.stats.labTestsCount || 56,
+      suffix: '+',
+      value: `${data.stats.labTestsCount || 56}+`,
       label: 'Lab Diagnostics',
       Icon: FlaskConical,
     },
     {
+      num: data.stats.departmentsCount || 8,
+      suffix: '',
       value: `${data.stats.departmentsCount || 8}`,
       label: 'Clinical Units',
       Icon: Stethoscope,
     },
     {
+      num: null as number | null,
+      suffix: '',
       value: '24/7',
       label: 'Emergency Care',
       Icon: Clock,
@@ -106,10 +133,10 @@ export default function PublicHero({
 
       <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
-          {/* LEFT: Editorial Headline, Intro, CTAs & Live Trust Bar */}
+          {/* LEFT: Editorial Headline, Intro, CTAs & Live Trust Bar (Pose-to-Pose Staggered Entrance) */}
           <div className="lg:col-span-6 space-y-6">
             {/* Licensed Trust Eyebrow */}
-            <div className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl sm:rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-[11px] sm:text-xs font-bold text-white shadow-lg max-w-full">
+            <div style={{ animationDelay: '0ms' }} className="pub-pose-pop inline-flex flex-wrap items-center gap-x-2 gap-y-1 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-2xl sm:rounded-full bg-white/10 border border-white/15 backdrop-blur-md text-[11px] sm:text-xs font-bold text-white shadow-lg max-w-full">
               <span className="w-2 h-2 rounded-full bg-[#F50078] animate-pulse shrink-0" />
               <span className="text-[#FF2A92] font-black uppercase tracking-wider">
                 {data.hospital.name}
@@ -119,7 +146,7 @@ export default function PublicHero({
             </div>
 
             {/* Powerful Fluid Hero Headline */}
-            <h1 className="text-[clamp(2rem,6vw,3.5rem)] font-black tracking-tight leading-[1.08] text-white">
+            <h1 style={{ animationDelay: '90ms' }} className="pub-pose-pop text-[clamp(2rem,6vw,3.5rem)] font-black tracking-tight leading-[1.08] text-white">
               Modern Healthcare.{' '}
               <span className="bg-gradient-to-r from-[#FF2A92] via-[#F50078] to-white bg-clip-text text-transparent">
                 Trusted Specialists.
@@ -128,28 +155,28 @@ export default function PublicHero({
             </h1>
 
             {/* Hospital Introduction */}
-            <p className="text-sm sm:text-base lg:text-lg text-white/75 leading-relaxed font-medium max-w-xl">
+            <p style={{ animationDelay: '170ms' }} className="pub-pose-pop text-sm sm:text-base lg:text-lg text-white/75 leading-relaxed font-medium max-w-xl">
               Welcome to <strong className="text-white">NAAFIC Specialist Hospital</strong> in Ceelsacudi, Horseed, Abudwak — an integrated medical and diagnostic center combining specialist consultations, digital radiology, clinical pathology, monitored inpatient wards, and 24/7 pharmacy care under one connected system.
             </p>
 
-            {/* Primary Magnetic & Glass CTAs */}
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-3.5 pt-1">
+            {/* Primary Magnetic & Glass CTAs (Fitts's Law + Secondary Action Arrow Glide) */}
+            <div style={{ animationDelay: '250ms' }} className="pub-pose-pop flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-3.5 pt-1">
               <PublicMagneticButton
                 type="button"
                 onClick={onBookClick}
-                className="min-h-[50px] px-6 sm:px-7 py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-[#F50078] via-[#FF2A92] to-[#C80062] text-white font-extrabold text-sm shadow-[0_16px_38px_-10px_rgba(245,0,120,0.85)] hover:shadow-[0_20px_44px_-8px_rgba(245,0,120,0.95)] border border-white/25 cursor-pointer"
+                className="min-h-[52px] px-7 sm:px-8 py-3.5 sm:py-4 rounded-2xl bg-gradient-to-r from-[#F50078] via-[#FF2A92] to-[#C80062] text-white font-extrabold text-sm shadow-[0_16px_38px_-10px_rgba(245,0,120,0.85)] hover:shadow-[0_22px_48px_-8px_rgba(245,0,120,0.95)] border border-white/25 cursor-pointer"
               >
-                <CalendarCheck className="w-4 h-4" />
+                <CalendarCheck className="w-4 h-4 transition-transform duration-200 group-hover/pmag:scale-110" />
                 <span>Book Appointment</span>
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4 transition-transform duration-200 group-hover/pmag:translate-x-1.5" />
               </PublicMagneticButton>
 
               <PublicMagneticButton
                 type="button"
                 onClick={onExploreServices}
-                className="min-h-[50px] px-6 sm:px-7 py-3.5 sm:py-4 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm border border-white/20 backdrop-blur-md cursor-pointer"
+                className="min-h-[52px] px-6 sm:px-7 py-3.5 sm:py-4 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm border border-white/20 backdrop-blur-md cursor-pointer"
               >
-                <Activity className="w-4 h-4 text-[#FF2A92]" />
+                <Activity className="w-4 h-4 text-[#FF2A92] transition-transform duration-200 group-hover/pmag:scale-110" />
                 <span>Explore Our Services</span>
               </PublicMagneticButton>
             </div>
@@ -170,24 +197,29 @@ export default function PublicHero({
               </span>
             </div>
 
-            {/* 4 Live Hospital Metrics Bar */}
+            {/* 4 Live Hospital Metrics Bar (Animated CountUp + Staggered Pose-to-Pose) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-3">
-              {trustStats.map((stat) => {
+              {trustStats.map((stat, idx) => {
                 const IconComp = stat.Icon
                 return (
                   <div
                     key={stat.label}
-                    className="p-3.5 rounded-2xl bg-white/5 border border-white/15 backdrop-blur-md hover:border-[#F50078]/60 transition-all"
+                    style={{ animationDelay: `${300 + idx * 75}ms` }}
+                    className="pub-pose-pop pub-squash-btn group p-3.5 rounded-2xl bg-white/[0.06] border border-white/15 backdrop-blur-md hover:bg-white/[0.11] hover:border-[#F50078]/70 hover:-translate-y-1 hover:shadow-[0_14px_30px_-10px_rgba(245,0,120,0.45)] transition-all duration-300"
                   >
                     <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xl sm:text-2xl font-black text-white tracking-tight">
-                        {stat.value}
+                      <span className="text-xl sm:text-2xl font-black text-white tracking-tight tabular-nums">
+                        {stat.num !== null ? (
+                          <AnimatedStatNumber target={stat.num} suffix={stat.suffix} />
+                        ) : (
+                          stat.value
+                        )}
                       </span>
-                      <span className="w-7 h-7 rounded-lg bg-[#F50078]/20 text-[#FF2A92] flex items-center justify-center">
+                      <span className="w-7 h-7 rounded-lg bg-[#F50078]/20 text-[#FF2A92] flex items-center justify-center group-hover:scale-110 group-hover:bg-[#F50078] group-hover:text-white transition-all duration-300">
                         <IconComp className="w-3.5 h-3.5" />
                       </span>
                     </div>
-                    <div className="text-[11px] font-bold text-white/70 uppercase tracking-wider">
+                    <div className="text-[11px] font-bold text-white/75 uppercase tracking-wider">
                       {stat.label}
                     </div>
                   </div>
@@ -197,7 +229,7 @@ export default function PublicHero({
           </div>
 
           {/* RIGHT: Layered Architectural Hospital Photography & Live Care Cards */}
-          <div className="lg:col-span-6 relative">
+          <div className="lg:col-span-6 relative pub-pose-pop" style={{ animationDelay: '180ms' }}>
             <div className="relative mx-auto max-w-xl lg:max-w-none">
               {/* Outer Glowing Glass Frame */}
               <div className="relative rounded-[32px] p-2.5 bg-white/10 border border-white/20 backdrop-blur-xl shadow-[0_32px_80px_-20px_rgba(4,18,41,0.85)]">

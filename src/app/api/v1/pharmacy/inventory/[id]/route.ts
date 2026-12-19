@@ -9,6 +9,8 @@ import { validateFutureExpiryDate } from '@/lib/validation'
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   try {
+    const currentUser = await getCurrentUser(req).catch(() => null)
+    const isAdmin = Boolean(currentUser && isAdminRole(currentUser))
     const medId = Number(params.id)
     if (isNaN(medId)) {
       return NextResponse.json({ detail: 'Invalid medicine ID' }, { status: 400 })
@@ -56,9 +58,12 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
 
     return NextResponse.json({
       ...medicine,
+      purchase_price: isAdmin ? medicine.purchase_price : null,
+      cost_hidden: !isAdmin,
+      price_locked: true,
       total_stock: totalStock,
       valid_stock: validStock,
-      batches,
+      batches: isAdmin ? batches : batches.map((b) => ({ ...b, purchase_price: null, cost_hidden: true })),
       transactions
     })
   } catch (err: any) {

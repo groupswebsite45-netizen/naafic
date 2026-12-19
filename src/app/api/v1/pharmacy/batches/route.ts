@@ -3,10 +3,14 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { getCurrentUser } from '@/lib/auth'
+import { isAdminRole } from '@/lib/userIsolation'
 import { validateFutureExpiryDate, getLocalIsoDate } from '@/lib/validation'
 
 export async function GET(req: Request) {
   try {
+    const currentUser = await getCurrentUser(req).catch(() => null)
+    const isAdmin = Boolean(currentUser && isAdminRole(currentUser))
     const { searchParams } = new URL(req.url)
     const medicineName = searchParams.get('medicine_name')
     const medicineId = searchParams.get('medicine_id')
@@ -56,6 +60,8 @@ export async function GET(req: Request) {
             : 'Active'
       return {
         ...b,
+        purchase_price: isAdmin ? b.purchase_price : null,
+        cost_hidden: !isAdmin,
         expiry_date: exp || b.expiry_date,
         days_until_expiry: daysUntil,
         is_expired: isExpired,
@@ -73,6 +79,16 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const currentUser = await getCurrentUser(req).catch(() => null)
+    if (!currentUser || !isAdminRole(currentUser)) {
+      return NextResponse.json(
+        {
+          detail:
+            'Forbidden: Pharmacists cannot add standalone batches directly. Please receive stock from an Admin Supplier Boono or Opening Stock voucher.',
+        },
+        { status: 403 }
+      )
+    }
     const body = await req.json()
     const {
       medicine_id,

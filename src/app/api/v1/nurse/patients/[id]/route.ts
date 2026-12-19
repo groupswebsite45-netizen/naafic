@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request, { params }: { params: { id: string } }) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const patientId = params.id
     if (!patientId) {
       return NextResponse.json({ detail: 'Patient ID is required' }, { status: 400 })
@@ -105,14 +107,18 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       orderBy: { created_at: 'desc' }
     })
 
+    if (!patient && !admission) {
+      return NextResponse.json({ detail: 'Patient record not found' }, { status: 404 })
+    }
+
     return NextResponse.json({
       patient: patient || {
         patient_id: patientId,
         full_name: admission?.patient_name || 'Inpatient',
-        gender: 'Female',
-        age: 32,
-        blood_group: 'O+',
-        allergies: 'NKDA'
+        gender: 'Unknown',
+        age: null,
+        blood_group: 'Unknown',
+        allergies: 'Not Recorded'
       },
       admission,
       vitalsHistory,
@@ -131,6 +137,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
       dischargeRecord
     })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching patient nursing dossier:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch patient dossier' }, { status: 500 })
   }

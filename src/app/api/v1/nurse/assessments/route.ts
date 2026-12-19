@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const patientId = searchParams.get('patient_id')
 
@@ -19,6 +21,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(assessments)
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching nursing assessments:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch assessments' }, { status: 500 })
   }
@@ -26,6 +29,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       patient_id,
@@ -95,6 +99,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(assessment, { status: 201 })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error creating nursing assessment:', err)
     return NextResponse.json({ detail: err.message || 'Failed to save assessment' }, { status: 500 })
   }

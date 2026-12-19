@@ -22,6 +22,7 @@ import PharmacyOverviewDashboard from '@/components/pharmacy/PharmacyOverviewDas
 import PharmacyReportsHub from '@/components/pharmacy/PharmacyReportsHub'
 import PharmacyNotificationsHub from '@/components/pharmacy/PharmacyNotificationsHub'
 import PrescriptionBillingModal from '@/components/pharmacy/PrescriptionBillingModal'
+import PharmacyBoonoReceivingPanel from '@/components/pharmacy/PharmacyBoonoReceivingPanel'
 import { printPharmacyReceiptPure, PharmacyReceiptData } from '@/lib/pharmacyReceiptPrint'
 import { printPatientPrescriptionPure, PatientPrescriptionPrintData } from '@/lib/patientPrescriptionPrint'
 import { fetchAndPrintPatientTakeHomePacket } from '@/lib/patientTakeHomePrint'
@@ -35,7 +36,7 @@ import {
   CircleCheck, Ban, Lock, ShoppingCart, ShoppingBag, Tag, Receipt, Lightbulb,
   Banknote, UserRound, Shield, DoorOpen, Building2, Bell,
   Search, CheckCircle2, Inbox, History, Zap, Check, X, Info,
-  ScanBarcode, FileText, FolderOpen, Save, Rocket, Plus, ChevronRight, ChevronDown, LogOut, Menu, PlusCircle,
+  ScanBarcode, FileText, FolderOpen, Save, Rocket, Plus, ChevronRight, ChevronDown, LogOut, PlusCircle,
   LayoutDashboard, MessageSquare, User, Stethoscope, Activity, Sparkles,
   PanelLeftClose, PanelLeftOpen, RefreshCw, KeyRound
 } from 'lucide-react'
@@ -4707,15 +4708,8 @@ export default function PharmacyDashboardPage() {
         >
           {/* Main Top Header Row */}
           <div className="flex items-center justify-between gap-2 sm:gap-3 w-full">
-            {/* Left: Mobile Menu + Title */}
+            {/* Left: Title */}
             <div className="flex items-center gap-2.5 min-w-0 flex-1">
-              <button
-                onClick={() => setSidebarOpen(true)}
-                aria-label="Open Navigation"
-                className="lg:hidden p-2 rounded-xl bg-white/10 hover:bg-[#F50078] text-white border border-white/15 transition-colors shrink-0 cursor-pointer active:scale-95"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
               <div className="min-w-0 flex-1 overflow-hidden">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span
@@ -5083,7 +5077,7 @@ export default function PharmacyDashboardPage() {
                   }`}
                 >
                   <Package className="w-4 h-4" />
-                  <span>Supplier Purchase Center</span>
+                  <span>Boono &amp; Opening Stock Receiving</span>
                 </button>
                 <button
                   type="button"
@@ -5958,9 +5952,10 @@ export default function PharmacyDashboardPage() {
                     </div>
                   )}
 
-                  {/* SUB-VIEW 4: PURCHASES LEDGER */}
+                  {/* SUB-VIEW 4: BOONO & OPENING STOCK RECEIVING CENTER */}
                   {(posTab as any) === 'purchases' && (
                     <div className="space-y-5">
+                      <PharmacyBoonoReceivingPanel onStockUpdated={() => loadAllPharmacyData()} />
 
                       {/* Filter Switcher for the 2 tables under Supplier Purchases */}
                       <div className="flex flex-wrap items-center gap-2 p-1.5 bg-slate-100/90 rounded-2xl border border-slate-200/90 w-fit">

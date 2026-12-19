@@ -254,6 +254,8 @@ export default function ModalDialog({
       <div 
         ref={modalRef}
         className={`relative w-full ${sizeClass} bg-white text-slate-900 rounded-3xl shadow-2xl border ${config.borderColor} p-6 sm:p-8 transform transition-all duration-300 ease-out z-10 ${
+          type === 'error' || type === 'delete' || type === 'danger' ? 'hms-shake-error' : ''
+        } ${
           animateIn ? 'opacity-100 scale-100 translate-y-0' : 'opacity-0 scale-95 translate-y-3'
         }`}
       >
@@ -272,7 +274,9 @@ export default function ModalDialog({
         {/* Header Icon + Title */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 mb-4">
           {/* Large colored icon inside a rounded square */}
-          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl border shrink-0 shadow-xs ${config.badgeBg}`}>
+          <div className={`w-14 h-14 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl border shrink-0 shadow-xs ${config.badgeBg} ${
+            type === 'success' || type === 'payment' || type === 'pharmacy' ? 'hms-success-bounce' : ''
+          }`}>
             {icon || config.iconEmoji}
           </div>
 
@@ -317,7 +321,7 @@ export default function ModalDialog({
               type="button"
               onClick={handleClose}
               disabled={isLoading}
-              className="w-full sm:w-auto px-6 py-3.5 rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm tracking-wide transition-all shadow-xs focus:outline-none focus:ring-2 focus:ring-slate-400 cursor-pointer disabled:opacity-50"
+              className="w-full sm:w-auto min-h-[46px] px-6 py-3 rounded-xl border-2 border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm tracking-wide transition-all shadow-xs focus:outline-none focus:ring-2 focus:ring-slate-400 cursor-pointer disabled:opacity-50"
             >
               {resolvedCancelText}
             </button>
@@ -328,7 +332,7 @@ export default function ModalDialog({
             type="button"
             onClick={handleConfirm}
             disabled={isLoading}
-            className={`w-full sm:w-auto px-7 py-3.5 rounded-xl font-bold text-sm tracking-wide transition-all shadow-md focus:outline-none focus:ring-2 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${config.btnBg}`}
+            className={`w-full sm:w-auto min-h-[46px] px-7 py-3 rounded-xl font-bold text-sm tracking-wide transition-all shadow-md focus:outline-none focus:ring-2 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${config.btnBg}`}
           >
             {isLoading && (
               <svg className="w-4 h-4 animate-spin text-white" fill="none" viewBox="0 0 24 24">

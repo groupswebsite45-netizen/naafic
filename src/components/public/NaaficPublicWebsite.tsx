@@ -81,6 +81,11 @@ export default function NaaficPublicWebsite({ initialData }: NaaficPublicWebsite
       <style
         dangerouslySetInnerHTML={{
           __html: `
+            :root {
+              --pub-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+              --pub-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+              --pub-ease-snappy: cubic-bezier(0.2, 0.8, 0.2, 1);
+            }
             html {
               scroll-behavior: smooth;
             }
@@ -88,13 +93,83 @@ export default function NaaficPublicWebsite({ initialData }: NaaficPublicWebsite
             .naafic-public-site select,
             .naafic-public-site textarea {
               border-color: rgba(6, 27, 58, 0.16) !important;
-              transition: border-color 0.2s ease, box-shadow 0.2s ease !important;
+              transition: border-color 180ms var(--pub-ease-snappy), box-shadow 220ms var(--pub-ease-out-expo), transform 180ms var(--pub-ease-spring), background-color 180ms ease !important;
             }
             .naafic-public-site input:not([type="checkbox"]):not([type="radio"]):focus,
             .naafic-public-site select:focus,
             .naafic-public-site textarea:focus {
               border-color: #F50078 !important;
-              box-shadow: 0 0 0 3px rgba(245, 0, 120, 0.16) !important;
+              box-shadow: 0 0 0 4px rgba(245, 0, 120, 0.16), 0 8px 20px -10px rgba(6, 27, 58, 0.18) !important;
+              transform: translateY(-1px);
+            }
+            /* 1. Squash & Stretch + 2. Anticipation + 9. Snappy Timing */
+            .pub-squash-btn {
+              transition: transform 180ms var(--pub-ease-spring), box-shadow 220ms var(--pub-ease-out-expo), background-color 180ms ease, border-color 180ms ease !important;
+              will-change: transform;
+            }
+            .pub-squash-btn:hover:not(:disabled) {
+              transform: translateY(-2px) scale(1.015);
+            }
+            .pub-squash-btn:active:not(:disabled) {
+              transform: translateY(1px) scaleX(1.035) scaleY(0.945) !important;
+              transition-duration: 90ms !important;
+            }
+            /* 3. Staging the Focus (highlights active interactive container) */
+            .pub-stage-focus {
+              transition: box-shadow 260ms var(--pub-ease-out-expo), border-color 220ms ease, transform 240ms var(--pub-ease-out-expo);
+            }
+            .pub-stage-focus:focus-within {
+              border-color: rgba(245, 0, 120, 0.45) !important;
+              box-shadow: 0 18px 42px -18px rgba(6, 27, 58, 0.22), 0 0 0 3px rgba(245, 0, 120, 0.1) !important;
+            }
+            /* 4. Pose to Pose + 10. Exaggerated Feedback */
+            @keyframes pubPosePop {
+              0% { opacity: 0; transform: scale(0.92) translateY(8px); }
+              65% { opacity: 1; transform: scale(1.025) translateY(-2px); }
+              100% { opacity: 1; transform: scale(1) translateY(0); }
+            }
+            .pub-pose-pop {
+              animation: pubPosePop 340ms var(--pub-ease-spring) both;
+            }
+            @keyframes pubSuccessBounce {
+              0% { transform: scale(0.5) rotate(-8deg); opacity: 0; }
+              60% { transform: scale(1.14) rotate(3deg); opacity: 1; }
+              82% { transform: scale(0.96) rotate(-1deg); }
+              100% { transform: scale(1) rotate(0deg); opacity: 1; }
+            }
+            .pub-success-bounce {
+              animation: pubSuccessBounce 520ms var(--pub-ease-spring) both;
+            }
+            @keyframes pubShakeError {
+              0%, 100% { transform: translateX(0); }
+              20% { transform: translateX(-6px); }
+              40% { transform: translateX(5px); }
+              60% { transform: translateX(-4px); }
+              80% { transform: translateX(3px); }
+            }
+            .pub-shake-error {
+              animation: pubShakeError 360ms var(--pub-ease-snappy) both;
+            }
+            /* 7. Moving in Arcs (curved floating motion instead of linear lines) */
+            @keyframes pubFloatSlow {
+              0% { transform: translate3d(0, 0, 0) scale(1); }
+              25% { transform: translate3d(10px, -10px, 0) scale(1.025); }
+              50% { transform: translate3d(0, -18px, 0) scale(1.045); }
+              75% { transform: translate3d(-10px, -9px, 0) scale(1.02); }
+              100% { transform: translate3d(0, 0, 0) scale(1); }
+            }
+            .pub-float-slow {
+              animation: pubFloatSlow 11s ease-in-out infinite;
+            }
+            /* 17. Doherty Threshold (<400ms instant skeleton shimmer) */
+            @keyframes pubShimmer {
+              0% { background-position: -200% 0; }
+              100% { background-position: 200% 0; }
+            }
+            .pub-skeleton {
+              background: linear-gradient(90deg, #EEF2F9 25%, #F8FAFC 50%, #EEF2F9 75%);
+              background-size: 200% 100%;
+              animation: pubShimmer 1.1s linear infinite;
             }
             @keyframes pubEcgDash {
               0% { stroke-dashoffset: 480; opacity: 0.4; }
@@ -105,13 +180,6 @@ export default function NaaficPublicWebsite({ initialData }: NaaficPublicWebsite
               stroke-dasharray: 480;
               animation: pubEcgDash 4.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
             }
-            @keyframes pubFloatSlow {
-              0%, 100% { transform: translate3d(0, 0, 0) scale(1); }
-              50% { transform: translate3d(0, -16px, 0) scale(1.04); }
-            }
-            .pub-float-slow {
-              animation: pubFloatSlow 10s ease-in-out infinite;
-            }
             .pub-hide-scroll {
               scrollbar-width: none;
               -ms-overflow-style: none;
@@ -120,8 +188,9 @@ export default function NaaficPublicWebsite({ initialData }: NaaficPublicWebsite
               display: none;
             }
             @media (prefers-reduced-motion: reduce) {
-              .pub-ecg-line, .pub-float-slow {
+              .pub-ecg-line, .pub-float-slow, .pub-pose-pop, .pub-success-bounce, .pub-shake-error, .pub-skeleton {
                 animation: none !important;
+                transition: none !important;
               }
             }
           `,
@@ -177,18 +246,18 @@ export default function NaaficPublicWebsite({ initialData }: NaaficPublicWebsite
         onBookDepartment={handleBookDepartment}
       />
 
-      {/* Desktop / Tablet Floating Back-to-Top Button */}
+      {/* Desktop / Tablet Floating Back-to-Top Button (Arc entrance + Squash & Stretch + Fitts's Law 48px target) */}
       <button
         type="button"
         onClick={() => scrollToSection('home')}
         aria-label="Back to top"
-        className={`hidden md:flex fixed bottom-6 right-6 z-40 w-12 h-12 rounded-2xl bg-[#061B3A] hover:bg-[#F50078] text-white border border-white/20 shadow-[0_14px_34px_-8px_rgba(6,27,58,0.6)] items-center justify-center transition-all duration-300 cursor-pointer ${
+        className={`pub-squash-btn hidden md:flex fixed bottom-6 right-6 z-40 w-12 h-12 rounded-2xl bg-[#061B3A] hover:bg-[#F50078] text-white border border-white/20 shadow-[0_14px_34px_-8px_rgba(6,27,58,0.6)] items-center justify-center cursor-pointer ${
           showScrollTop
-            ? 'opacity-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 translate-y-4 pointer-events-none'
+            ? 'opacity-100 translate-y-0 translate-x-0 scale-100 pointer-events-auto'
+            : 'opacity-0 translate-y-6 translate-x-3 scale-90 pointer-events-none'
         }`}
       >
-        <ArrowUp className="w-5 h-5" />
+        <ArrowUp className="w-5 h-5 transition-transform duration-200 group-hover:-translate-y-0.5" />
       </button>
 
       {/* Mobile Native-App-Style Bottom Quick-Action Dock */}

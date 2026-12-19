@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const nurseId = searchParams.get('nurse_id')
 
@@ -51,6 +53,7 @@ export async function GET(req: Request) {
       history: formattedHistory
     })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching shifts:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch shifts' }, { status: 500 })
   }
@@ -58,6 +61,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       action, // 'START' or 'END'
@@ -156,6 +160,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(newShift, { status: 201 })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error managing nurse shift:', err)
     return NextResponse.json({ detail: err.message || 'Failed to manage shift' }, { status: 500 })
   }

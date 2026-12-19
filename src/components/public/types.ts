@@ -1,3 +1,12 @@
+export interface PublicUpcomingDate {
+  date: string
+  dayShort: string
+  soDay: string
+  label: string
+  slotsCount: number
+  hoursSummary: string
+}
+
 export interface PublicDoctor {
   id: number
   name: string
@@ -8,6 +17,8 @@ export interface PublicDoctor {
   unavailableNote?: string
   availableSlots?: string[]
   workingDays?: string[]
+  daySlots?: Record<string, string[]>
+  upcomingDates?: PublicUpcomingDate[]
   hoursSummary?: string
 }
 

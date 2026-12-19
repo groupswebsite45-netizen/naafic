@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function GET(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR', 'RECEPTIONIST'])
     const { searchParams } = new URL(req.url)
     const patientId = searchParams.get('patient_id')
     const status = searchParams.get('status')
@@ -21,6 +23,7 @@ export async function GET(req: Request) {
 
     return NextResponse.json(ivs)
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error fetching IV records:', err)
     return NextResponse.json({ detail: err.message || 'Failed to fetch IV records' }, { status: 500 })
   }
@@ -28,6 +31,7 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       id,
@@ -150,6 +154,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json(newIv, { status: 201 })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error saving IV record:', err)
     return NextResponse.json({ detail: err.message || 'Failed to record IV monitoring' }, { status: 500 })
   }

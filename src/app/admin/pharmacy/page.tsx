@@ -9,6 +9,7 @@ import pharmacyService from '@/services/pharmacyService'
 import userService from '@/services/userService'
 import AdminViewOnlyBanner from '@/components/AdminViewOnlyBanner'
 import AdminHeader from '@/components/AdminHeader'
+import AdminPharmacyBoonoPanel from '@/components/admin/AdminPharmacyBoonoPanel'
 import { validatePatientName, validateEmail, validatePhone, blockNumberKeyDown, sanitizeNameInput, blockLetterKeyDown, sanitizePhoneInput } from '@/lib/validation'
 import { useAdminSidebar } from '@/lib/adminSidebarContext'
 import { adminCache } from '@/lib/adminCache'
@@ -47,7 +48,7 @@ export default function AdminPharmacyManagementPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
-  const [activeTab, setActiveTab] = useState<'payments' | 'prescriptions' | 'pharmacists'>('payments')
+  const [activeTab, setActiveTab] = useState<'payments' | 'boono' | 'prescriptions' | 'pharmacists'>('payments')
 
   const [pharmacists, setPharmacists] = useState<PharmacistItem[]>([])
   const [prescriptions, setPrescriptions] = useState<any[]>([])
@@ -719,6 +720,7 @@ export default function AdminPharmacyManagementPage() {
             <div className="flex items-center gap-2 flex-wrap">
               {[
                 { id: 'payments', label: `Pharmacy Payments & Revenue (${collectedPharmacyPayments.length})` },
+                { id: 'boono', label: 'Boono & Opening Stock (Procurement)' },
                 { id: 'prescriptions', label: `Prescriptions Billing (${prescriptions.length})` },
                 { id: 'pharmacists', label: `Pharmacists Staff (${pharmacists.length})` }
               ].map(t => (
@@ -746,6 +748,11 @@ export default function AdminPharmacyManagementPage() {
               <span>Refresh Live Data</span>
             </button>
           </section>
+
+          {/* TAB 1B: ADMIN BOONO & OPENING STOCK CONTROL */}
+          {activeTab === 'boono' && (
+            <AdminPharmacyBoonoPanel onVoucherCreated={() => loadData(true)} />
+          )}
 
           {/* TAB 1: LIVE PHARMACY PAYMENTS & REVENUE LEDGER */}
           {activeTab === 'payments' && (

@@ -3,9 +3,11 @@ export const revalidate = 0
 
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
+import { requireRoles } from '@/lib/auth'
 
 export async function POST(req: Request) {
   try {
+    await requireRoles(req, ['NURSE', 'DOCTOR'])
     const body = await req.json()
     const {
       patient_id,
@@ -82,6 +84,7 @@ export async function POST(req: Request) {
       notification
     })
   } catch (err: any) {
+    if (err instanceof Response) return err
     console.error('Error notifying doctor:', err)
     return NextResponse.json({ detail: err.message || 'Failed to dispatch alert' }, { status: 500 })
   }
